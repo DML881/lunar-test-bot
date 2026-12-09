@@ -414,9 +414,18 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
     return true;
   }
   const ids = getSenderCandidates(msg);
+  const botId = sock?.user?.id || sock?.user?.lid || '';
+  const botNum = normalizeId(botId);
   for (const id of ids) {
     const num = normalizeId(id);
-    if ((num && ADMIN_NUMBERS.has(num)) || knownAdminIds.has(id) || (num && knownAdminIds.has(num))) {
+    if ((num && ADMIN_NUMBERS.has(num)) || (botNum && num === botNum) || knownAdminIds.has(id) || (num && knownAdminIds.has(num))) {
+      registerAdminIfMatched(msg);
+      return true;
+    }
+  }
+  if (chatId && !chatId.endsWith('@g.us')) {
+    const chatNum = normalizeId(chatId);
+    if (chatNum && (ADMIN_NUMBERS.has(chatNum) || (botNum && chatNum === botNum))) {
       registerAdminIfMatched(msg);
       return true;
     }
@@ -428,7 +437,7 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
       for (const p of meta?.participants || []) {
         const pIds = [p?.id, p?.jid, p?.lid, p?.phoneNumber].filter(Boolean);
         const pNums = pIds.map(normalizeId).filter(Boolean);
-        if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => ADMIN_NUMBERS.has(pn))) {
+        if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => ADMIN_NUMBERS.has(pn) || (botNum && pn === botNum))) {
           registerAdminIfMatched(msg);
           return true;
         }
