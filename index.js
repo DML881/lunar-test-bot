@@ -36,6 +36,12 @@ function hasAnyMention(msg, text) {
   return String(text || "").includes("@");
 }
 
+function isAddressingLunar(msg, text) {
+  if (hasAnyMention(msg, text)) return true;
+  const t = String(text || "").trim();
+  return /(?:^|\s)(?:يا\s*)?(?:لونار|lunar)(?:\s|$|[،.!?؟])/i.test(t);
+}
+
 const {
   default: makeWASocket,
   useMultiFileAuthState,
@@ -1139,7 +1145,11 @@ function isBotOwnReply(text) {
     t.startsWith("*🌙 تم تحميل") ||
     t.startsWith("*🌙 تم إرسال") ||
     t.includes("[Lunar-AI]") ||
-    t.startsWith("*🌙مرحبا انا لونار🌙*")
+    t.startsWith("*🌙مرحبا انا لونار🌙*") ||
+    t.includes("تم الرجوع لمود البوت") ||
+    t.includes("تم التبديل لمود Lunar-AI") ||
+    t.includes("LUNAR MENU") ||
+    t.includes("LUNAR MINIGAMES")
   ) {
     return true;
   }
@@ -1307,18 +1317,17 @@ async function handleIncomingMessage(sock, msg) {
       (botNum && quotedSenderNum === botNum) ||
       pendingSongRequests.has(quotedId)
     );
-    if (isReplyToBot) {
+    if (isReplyToBot && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
       const aiReply = await generateLunarAiReply(text, senderJid, chatId);
       return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
     }
   }
 
-  if (!text.startsWith(".") && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid) && (!isFromMe || hasAnyMention(msg, text) || !chatId.endsWith('@g.us'))) {
+  if (!text.startsWith(".") && !isFromMe && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid) && isAddressingLunar(msg, text)) {
     const cleanPrompt = text.replace(/@[^\s]+/g, "").trim() || "مرحبا";
     const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
     return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
   }
-
   if (text === ".صور" || text.startsWith(".صور ")) {
     const imgQuery = text.slice(4).trim();
     return void await handleLunarImagesCommand(sock, chatId, msg, imgQuery);
