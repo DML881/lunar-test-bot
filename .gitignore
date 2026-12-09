@@ -1,2 +1,11 @@
 node_modules/
 auth_info/
+auth*/
+session*/
+temp_songs/
+avatars/
+bot_data.json
+bot_data.json.tmp
+bot_data.backup.json
+.env
+*.log
