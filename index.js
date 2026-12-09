@@ -6,7 +6,7 @@ process.on("unhandledRejection", (e) => {
 });
 process.on("uncaughtException", (e) => {
   const m = String(e?.message || e || "");
-  if (m.includes("MessageCounterError")) return;
+  if (m.includes("MessageCounterError") || m.includes("bad-request")) return;
   console.log("SAFE_EXCEPTION:", m);
 });
 // SAFE_UNHANDLED_REJECTION
@@ -14,7 +14,7 @@ process.on("uncaughtException", (e) => {
 const __origErr = console.error.bind(console);
 console.error = (...args) => {
   const m = String(args[0] || "");
-  if (m.includes("MessageCounterError") || m.includes("Failed to decrypt message") || m.includes("Session error:")) return;
+  if (m.includes("MessageCounterError") || m.includes("Failed to decrypt message") || m.includes("Session error:") || m.includes("bad-request")) return;
   __origErr(...args);
 };
 
@@ -1061,7 +1061,11 @@ function isBotOwnReply(text) {
 
 async function safeSend(sock, jid, content, quoted) {
   try { return await sock.sendMessage(jid, content, quoted ? { quoted } : undefined); }
-  catch (err) { console.log('SEND ERROR:', err?.message || err); return null; }
+  catch (err) {
+    const m = String(err?.message || err || "");
+    if (!m.includes("bad-request")) console.log('SEND ERROR:', m);
+    return null;
+  }
 }
 function scheduleReconnect(delayMs = 3500) {
   if (reconnectTimer) clearTimeout(reconnectTimer);
@@ -1121,7 +1125,8 @@ async function handleIncomingMessage(sock, msg) {
     try {
       await sock.sendMessage(chatId, { text: "*🌙مرحبا انا لونار🌙*\n*🌙.منيو لفتح الاوامر🌙*" }, { quoted: msg });
     } catch (e) {
-      console.log("BOT_REPLY_ERR:", e?.message || e);
+      const m = String(e?.message || e || "");
+      if (!m.includes("bad-request")) console.log("BOT_REPLY_ERR:", m);
     }
     return;
   }
@@ -1601,6 +1606,14 @@ async function startBot() {
   }
 }
 
-process.on('unhandledRejection', (err) => console.log('UNHANDLED REJECTION:', err?.message || err));
-process.on('uncaughtException', (err) => console.log('UNCAUGHT EXCEPTION:', err?.message || err));
+process.on('unhandledRejection', (err) => {
+  const m = String(err?.message || err || '');
+  if (m.includes('MessageCounterError') || m.includes('bad-request')) return;
+  console.log('UNHANDLED REJECTION:', m);
+});
+process.on('uncaughtException', (err) => {
+  const m = String(err?.message || err || '');
+  if (m.includes('MessageCounterError') || m.includes('bad-request')) return;
+  console.log('UNCAUGHT EXCEPTION:', m);
+});
 startBot();
