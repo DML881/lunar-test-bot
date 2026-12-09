@@ -1265,7 +1265,7 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
-  if (text) console.log("[MSG]", { fromMe: !!msg.key.fromMe, chatId, text });
+  if (text) console.log("[MSG]", { fromMe: false, chatId, text });
   if (text && typeof handleLunarExtraGameCommands === "function" && await handleLunarExtraGameCommands(sock, chatId, msg, text)) {
     return;
   }
@@ -1274,7 +1274,7 @@ async function handleIncomingMessage(sock, msg) {
   if (typeof text !== "undefined" && text && !text.startsWith(".") && typeof checkAndHandleGameWinner === "function" && await checkAndHandleGameWinner(sock, chatId, msg, senderJid, text)) {
     return;
   }
-  if (!msg.key?.fromMe && senderJid) recordDailyStreakMessage(senderJid);
+  if (senderJid) recordDailyStreakMessage(senderJid);
 
   if (text === '.تشغيل') {
     if (!isAuthorizedMod(chatId, msg)) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
