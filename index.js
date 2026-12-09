@@ -105,6 +105,7 @@ const chatModerators = new Map();
 const knownAdminIds = new Set();
 const mutedChats = new Map();
 const gamesBannedChats = new Map();
+const activeSwitchSessions = new Map();
 
 let isStarting = false;
 let reconnectTimer = null;
@@ -411,41 +412,10 @@ function detectSongLanguage(info) {
   if (/[A-Za-z]/.test(sample)) return 'الإنجليزية';
   return langCode || 'غير معروف';
 }
-function extractSingerName(info) {
-  if (Array.isArray(info?.artists) && info.artists.length > 0) return info.artists.filter(Boolean).join(', ');
-  if (info?.artist) return String(info.artist).trim();
-  if (info?.uploader) return String(info.uploader).trim().replace(/\s*-\s*Topic$/i, '');
-  if (info?.channel) return String(info.channel).trim();
-  return 'غير معروف';
-}
 function cleanSongTitle(rawTitle, fallbackQuery) {
   const cleaned = String(rawTitle || '').replace(/^\.اغنية\s*/i, '').trim();
   return cleaned || String(fallbackQuery || '').replace(/^\.اغنية\s*/i, '').trim() || 'غير معروف';
 }
-async function searchYouTubeVideoId(query) {
-  const cleanQ = String(query || "").trim();
-  if (!cleanQ) return null;
-  try {
-    const stdout = await runCommand("yt-dlp", [
-      "ytsearch1:" + cleanQ,
-      "--flat-playlist",
-      "--dump-json",
-      "--no-warnings",
-      "--no-playlist"
-    ], 25000);
-    const firstLine = String(stdout || "").trim().split("\n").find((l) => l.trim().startsWith("{"));
-    if (firstLine) {
-      try {
-        const item = JSON.parse(firstLine);
-        if (item?.id) return String(item.id).trim();
-      } catch (_) {}
-    }
-  } catch (err) {
-    console.log("YT SEARCH ERROR:", err?.message || err);
-  }
-  return null;
-}
-
 async function fetchSongDetails(query) {
   const cleanQuery = String(query || "").replace(/^\.اغنية\s*/i, "").trim();
   const stdout = await runCommand("yt-dlp", [
@@ -472,15 +442,7 @@ async function fetchSongDetails(query) {
   const language = detectSongLanguage({ title, description: item?.description || "" });
   const thumbnail = videoId ? "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg" : null;
 
-  return {
-    videoUrl,
-    title,
-    singer,
-    views,
-    uploadDate,
-    language,
-    thumbnail
-  };
+  return { videoUrl, title, singer, views, uploadDate, language, thumbnail };
 }
 async function downloadImageBuffer(url) {
   if (!url) return null;
@@ -588,7 +550,7 @@ function trySmartMathAnswer(rawText) {
     .replace(/[×xX*]/g, "*")
     .replace(/[÷]/g, "/")
     .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶٧٨٩".indexOf(d)));
+    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵٦٧٨٩".indexOf(d)));
 
   const match = cleaned.match(/([0-9]+(?:\.[0-9]+)?(?:\s*[+\-*/]\s*[0-9]+(?:\.[0-9]+)?)+)/);
   if (!match) return null;
@@ -599,138 +561,69 @@ function trySmartMathAnswer(rawText) {
   return "ناتج " + pretty + " يساوي " + result;
 }
 
-function buildNaturalFallbackReply(promptText, recentMessages) {
+function getSwitchSessionKey(chatId, senderJid) {
+  return String(chatId || "") + "::" + String(getUserKey(senderJid) || senderJid || "");
+}
+
+function openSwitchSession(chatId, senderJid) {
+  const key = getSwitchSessionKey(chatId, senderJid);
+  const session = { active: true, sessionName: null, messages: [] };
+  activeSwitchSessions.set(key, session);
+  return session;
+}
+
+function closeSwitchSession(chatId, senderJid) {
+  const key = getSwitchSessionKey(chatId, senderJid);
+  activeSwitchSessions.delete(key);
+}
+
+function getActiveSwitchSession(chatId, senderJid) {
+  const key = getSwitchSessionKey(chatId, senderJid);
+  return activeSwitchSessions.get(key) || null;
+}
+
+function extractSpokenName(rawText) {
+  const q = String(rawText || "").trim();
+  const patterns = [
+    /(?:ناديني|نادي\s*علي|نادني|قولي|قلي|قول\s*لي|قل\s*لي|اسمي|انا\s+اسمي|أنا\s+اسمي|يا\s+لونار\s+ناديني|يا\s+لونار\s+اسمي)\s+([^\s،.!?؟]+(?:\s+[^\s،.!?؟]+)?)/i
+  ];
+  for (const re of patterns) {
+    const m = q.match(re);
+    if (m && m[1]) {
+      const candidate = m[1].replace(/^(بـ|ب|يا)\s*/i, "").trim();
+      if (candidate && candidate.length <= 30) return candidate;
+    }
+  }
+  return null;
+}
+
+function buildSmartConversationalFallback(promptText, recentMessages, sessionName) {
   const q = String(promptText || "").trim();
   const mathAns = trySmartMathAnswer(q);
-  if (mathAns) return mathAns;
+  if (mathAns) return sessionName ? sessionName + "، " + mathAns : mathAns;
 
-  const prevAssistant = Array.isArray(recentMessages)
-    ? [...recentMessages].reverse().find((m) => m.role === "assistant")?.content || ""
-    : "";
-
-  if (/(قرش|shark)/i.test(q) || (/(اختار|معاك|اتفق|صح|نفس الشي)/i.test(q) && /(قرش|ديناصور)/i.test(prevAssistant))) {
-    return "اتفقنا 🦈 القرش هيبة في المحيط، سرعة وهيمنة من غير ما يضيع وقته في الدراما. ناوي تغزو أي بحر الأول؟";
-  }
-  if (/(ديناصور|dino)/i.test(q)) {
-    return "الديناصور ملك زمنه 🦖 بس المشكلة حجمه كان هيخليك مشهور بالغصب في كل مكان.";
-  }
-  if (/^(مرحبا|اهلا|أهلا|هلا|السلام|سلام|هاي|hi|hello)/i.test(q)) {
-    return "هلا والله، منور الشات. قولي إيه اللي في بالك النهاردة؟";
-  }
-  if (/(كيف حالك|عامل ايه|اخبارك|شلونك|كيفك)/i.test(q)) {
-    return "تمام الحمد لله، شغال ومصحصح معاك. وأنت إيه أخبارك؟";
-  }
-  if (/(اسمك|مين انت|من انت)/i.test(q)) {
-    return "أنا لونار، مساعدك في الشات. نتكلم في أي موضوع تحبه، أسئلة أو نقاش أو هزار.";
-  }
-  if (/(شاطر|احسنت|كفو|بطل|شكرا|شكراً|يسلمو)/i.test(q)) {
-    return "تسلم يا صاحبي، كلك ذوق. إيه الخطوة الجاية؟";
-  }
-
-  if (prevAssistant) {
-    const shortPrev = prevAssistant.replace(/\s+/g, " ").slice(0, 75);
-    return "حلو، دامنا بنتكلم عن (" + shortPrev + ")، رأيي إن الفكرة ممتعة وفيها أبعاد حلوة لو تعمقنا فيها. تحب نركز على أي نقطة بالتحديد؟";
-  }
-
-  return "فكرة لطيفة، خلينا نفككها ببساطة: إيه أكتر حاجة لفتت نظرك في الموضوع ده؟";
-}
-
-async function fetchExternalAiText(promptText, tierName, historyText, timeoutMs) {
-  const isPro = tierName === "Lunar-Pro";
-  const plainPrompt = String(promptText || "")
-    .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
-    .trim() || promptText;
-
-  const styleGuide = isPro
-    ? "أنت مساعد ذكي، عميق، واضح، ومحادثتك طبيعية جداً باللغة العربية كأنك تكلم شخصاً في شات حقيقي. أجب مباشرة وبأسلوب إنساني سلس بدون علامات **."
-    : "أنت مساعد ذكي ومحادثتك طبيعية وودودة وسلسة باللغة العربية كأنك تكلم صديقك في شات. أجب مباشرة بدون علامات **.";
-
-  const contextSection = historyText ? "\nالمحادثة السابقة:\n" + historyText + "\n" : "";
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs || 3500);
-    const url = "https://text.pollinations.ai/" + encodeURIComponent(styleGuide + contextSection + "المستخدم: " + plainPrompt);
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-    if (res.ok) {
-      const raw = ((await res.text()) || "").trim();
-      const clean = raw.replace(/\*\*/g, "").trim();
-      if (
-        clean &&
-        !clean.startsWith("<!DOCTYPE") &&
-        !clean.startsWith("<html") &&
-        !clean.includes("502 Bad Gateway") &&
-        !clean.includes("Rate limit")
-      ) {
-        return clean.slice(0, isPro ? 1700 : 1100);
-      }
-    }
-  } catch (_) {}
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs || 2500);
-    const ddgUrl = "https://api.duckduckgo.com/?q=" + encodeURIComponent(plainPrompt) + "&format=json&no_html=1&skip_disambig=1";
-    const res = await fetch(ddgUrl, { signal: controller.signal });
-    clearTimeout(timer);
-    if (res.ok) {
-      const ddg = await res.json();
-      if (ddg && ddg.AbstractText) {
-        return String(ddg.AbstractText).trim().slice(0, 1000);
-      }
-    }
-  } catch (_) {}
-
-  return buildNaturalFallbackReply(promptText, []);
-}
-
-function isUserSubscribedLunar(profile) {
-  const sub = profile && profile.subscription;
-  return Boolean(sub && sub.subscribedAt);
-}
-
-function getLunarTierName(profile) {
-  return isUserSubscribedLunar(profile) ? "Lunar-Plus" : "Lunar-AI";
-}
-
-function buildSwitchModeMessage(profile) {
-  const modeName = getLunarTierName(profile);
-  return "_*🌙تم التبديل لمود " + modeName + "🌙*_";
-}
-
-function isMediaGenerationRequest(promptText) {
-  const q = String(promptText || "").toLowerCase();
-  return /(اصنع|اعمل|سوي|انشئ|هات|نزل|شغل|ابغى|ابي|اريد).*(فيديو|فديو|مقطع فيديو|اغنية|أغنية|اغنيه|أغنيه|ميوزك|موسيقى|song|music|video)/i.test(q)
-    || /^(فيديو|فديو|اغنية|أغنية|اغنيه|أغنيه|موسيقى|ميوزك)/i.test(q.trim());
-}
-
-function buildSmartConversationalFallback(promptText, recentMessages) {
-  const q = String(promptText || "").trim();
-  const mathAns = trySmartMathAnswer(q);
-  if (mathAns) return mathAns;
-
+  const prefix = sessionName ? "يا " + sessionName + "، " : "";
   const prevBot = Array.isArray(recentMessages)
     ? [...recentMessages].reverse().find((m) => m.role === "assistant")?.content || ""
     : "";
 
   if (/^(مرحبا|اهلا|أهلا|هلا|السلام|سلام|هاي|hi|hello)/i.test(q)) {
-    return "أهلاً بك يا صديقي، أنا بخير والحمد لله. كيف حالك أنت ووش نقدر نبدأ فيه اليوم؟";
+    return prefix + "أهلاً بك، أنا بخير والحمد لله. كيف حالك ووش نقدر نبدأ فيه اليوم؟";
   }
   if (/(كيف حالك|عامل ايه|اخبارك|شلونك|كيفك)/i.test(q)) {
-    return "أنا تمام وزي الفل، شغال ومصحصح معاك. وأنت كيف أمورك؟";
+    return prefix + "أنا تمام وزي الفل، شغال ومصحصح معاك. وأنت كيف أمورك؟";
   }
   if (/(اسمك|مين انت|من انت)/i.test(q)) {
-    return "أنا لونار، مساعدك الذكي في الشات. أقدر أساعدك في الأسئلة، الأفكار، الكتابة، والحسابات.";
+    return prefix + "أنا لونار، مساعدك النصي في الشات. أقدر أساعدك في الأسئلة، الأفكار، الكتابة، والحسابات.";
   }
   if (prevBot) {
     const shortPrev = prevBot.replace(/\s+/g, " ").slice(0, 80);
-    return "فاهم قصدك تمامًا بناءً على كلامنا عن (" + shortPrev + "). كمل الفكرة أو حدد اللي تبي نسويه بالضبط.";
+    return prefix + "فاهم قصدك تمامًا بناءً على كلامنا عن (" + shortPrev + "). كمل الفكرة أو حدد اللي تبي نسويه بالضبط.";
   }
 
-  return "فكرة لطيفة، قولي التفاصيل اللي تحب نبدأ فيها.";
+  return prefix + "فكرة لطيفة، قولي التفاصيل اللي تحب نبدأ فيها.";
 }
-async function fetchAiResponseText(promptText, modeName, historyText, timeoutMs) {
+async function fetchAiResponseText(promptText, historyText, sessionName, timeoutMs) {
   const plainPrompt = String(promptText || "")
     .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
     .trim() || String(promptText || "").trim();
@@ -741,9 +634,14 @@ async function fetchAiResponseText(promptText, modeName, historyText, timeoutMs)
     return null;
   }
 
+  const nameInstruction = sessionName
+    ? "في هذه الجلسة فقط، نادي المستخدم باسم (" + sessionName + ") بشكل طبيعي وعفوي من دون حفظه في بروفايله."
+    : "تحدث بالعربية الطبيعية الودودة والمباشرة كأنك تتكلم في شات حقيقي.";
+
   const systemPrompt = [
-    "اسمك لونار (Lunar) وأنت مساعد ذكاء اصطناعي ودود، ذكي، دافئ، وعفوي.",
-    "تحدث بالعربية الطبيعية الودودة والمباشرة كأنك تتكلم في شات حقيقي، وتفاعل بصدق مع مشاعر المستخدم وفرحته أو حزنه وتحياته قبل أي شيء."
+    "اسمك لونار (Lunar) وأنت مساعد نصي ذكي ودود وعفوي.",
+    "أنت مساعد نصي فقط ولا تولّد صورًا أو فيديوهات أو موسيقى.",
+    nameInstruction
   ].join(" ");
 
   const fullUserText = historyText
@@ -786,67 +684,58 @@ async function fetchAiResponseText(promptText, modeName, historyText, timeoutMs)
   }
 }
 
-function enforceLunarIdentityText(text, modeName) {
-  const safeMode = modeName || "Lunar-AI";
+function enforceLunarIdentityText(text) {
   return String(text || "")
-    .replace(/ChatGPT/gi, safeMode)
+    .replace(/ChatGPT/gi, "Lunar-AI")
     .replace(/شات\s*جي\s*بي\s*تي/gi, "لونار")
     .replace(/OpenAI/gi, "لونار");
 }
 
-async function generateLunarAiReply(promptText, senderJid) {
+async function generateLunarAiReply(promptText, senderJid, chatId) {
   const cleanPrompt = String(promptText || "").trim();
-  const profile = getUserProfile(senderJid);
-  const modeName = getLunarTierName(profile);
-  const isPlus = isUserSubscribedLunar(profile);
+  const session = getActiveSwitchSession(chatId, senderJid);
+  const spokenName = extractSpokenName(cleanPrompt);
+  if (spokenName && session) {
+    session.sessionName = spokenName;
+  }
+  const activeName = session?.sessionName || null;
+  const recent = session && Array.isArray(session.messages) ? session.messages.slice(-8) : [];
+  const historyText = recent
+    .map((m) => (m.role === "user" ? "المستخدم: " : "المساعد: ") + m.content)
+    .join("\n");
 
-  if (typeof ensureUserChatSession === "function") {
-    const session = ensureUserChatSession(profile);
-    const recent = Array.isArray(session.messages) ? session.messages.slice(-8) : [];
-    const historyText = recent
-      .map((m) => (m.role === "user" ? "المستخدم: " : "المساعد: ") + m.content)
-      .join("\n");
-
+  if (session) {
     session.messages.push({ role: "user", content: cleanPrompt, at: Date.now() });
     if (session.messages.length > 40) session.messages = session.messages.slice(-40);
+  }
 
-    if (!isPlus && isMediaGenerationRequest(cleanPrompt)) {
-      const restrictedMsg = "صناعة الفيديو أو الأغنية متاحة لمشتركي مود Lunar-Plus فقط. باقي الأسئلة والطلبات العادية أقدر أساعدك فيها هنا عادي.";
-      session.messages.push({ role: "assistant", content: restrictedMsg, at: Date.now() });
-      if (typeof savePersistentData === "function") savePersistentData();
-      return "[" + modeName + "] " + enforceLunarIdentityText(restrictedMsg, modeName);
-    }
+  let replyBody = trySmartMathAnswer(cleanPrompt);
+  if (replyBody && activeName) {
+    replyBody = activeName + "، " + replyBody;
+  }
+  if (!replyBody) {
+    replyBody = await fetchAiResponseText(cleanPrompt, historyText, activeName, 3500);
+  }
+  if (!replyBody) {
+    replyBody = buildSmartConversationalFallback(cleanPrompt, recent, activeName);
+  }
+  if (activeName && !replyBody.includes(activeName)) {
+    replyBody = activeName + "، " + replyBody;
+  }
 
-    let replyBody = trySmartMathAnswer(cleanPrompt);
-    if (!replyBody) {
-      replyBody = await fetchAiResponseText(cleanPrompt, modeName, historyText, 3500);
-    }
-    if (!replyBody) {
-      replyBody = buildSmartConversationalFallback(cleanPrompt, recent);
-    }
-
+  if (session) {
     session.messages.push({ role: "assistant", content: replyBody, at: Date.now() });
     if (session.messages.length > 40) session.messages = session.messages.slice(-40);
-    if (typeof savePersistentData === "function") savePersistentData();
-
-    return "[" + modeName + "] " + enforceLunarIdentityText(replyBody, modeName);
   }
 
-  if (!isPlus && isMediaGenerationRequest(cleanPrompt)) {
-    return "[" + modeName + "] صناعة الفيديو أو الأغنية متاحة لمشتركي مود Lunar-Plus فقط.";
-  }
-  const direct = trySmartMathAnswer(cleanPrompt) || (await fetchAiResponseText(cleanPrompt, modeName, "", 3500));
-  return "[" + modeName + "] " + enforceLunarIdentityText((direct || buildSmartConversationalFallback(cleanPrompt, [])), modeName);
+  return "[Lunar-AI] " + enforceLunarIdentityText(replyBody);
 }
 
-function isAiModeEnabled(profile) {
+function isAiModeEnabled(profile, chatId, senderJid) {
+  if (chatId && senderJid) {
+    return Boolean(getActiveSwitchSession(chatId, senderJid)?.active);
+  }
   return Boolean(profile && profile.aiModeActive);
-}
-
-function setAiModeEnabled(profile, enabled) {
-  if (!profile || typeof profile !== "object") return false;
-  profile.aiModeActive = Boolean(enabled);
-  return profile.aiModeActive;
 }
 
 async function fetchTopLunarImages(queryText, limit = 10) {
@@ -948,7 +837,7 @@ const NEW_LUNAR_MENU = [
   "*🌙LUNAR MENU🌙*",
   "*🌙.بوت — .منيو — .العاب🌙*",
   "*🌙.بروفايل — .القاب — .منشن🌙*",
-  "*🌙.اغنية — .صور — .سويتش — .اشتراك🌙*",
+  "*🌙.اغنية — .صور — .سويتش🌙*",
   "*🌙.تشغيل — .ايقاف — .قفل — .فتح🌙*",
   "*🌙.طرد — .حظر — .فك — .اشراف — .تنزيل🌙*",
   "*🌙.لقب — .رتبة — .فلوس — .خصم — .انذار — .خصم انذار🌙*",
@@ -1163,8 +1052,6 @@ function isBotOwnReply(text) {
     t.startsWith("*🌙 تم تحميل") ||
     t.startsWith("*🌙 تم إرسال") ||
     t.includes("[Lunar-AI]") ||
-    t.includes("[Lunar-Plus]") ||
-    t.includes("[Lunar-Pro]") ||
     t.startsWith("*🌙مرحبا انا لونار🌙*")
   ) {
     return true;
@@ -1210,32 +1097,6 @@ function buildProfileText(targetJid, profile) {
     `*🌙الانـتـ🏆صـارات: ${profile.wins}🌙*`
   ].join('\n');
 }
-function parseSubscriptionInput(rawInput) {
-  const cleaned = String(rawInput || "").trim();
-  if (!cleaned) return null;
-  const parts = cleaned.split(/\s+/);
-  let costRaw = "";
-  let durationText = "";
-
-  if (parts.length === 1 && parsePositiveBigInt(parts[0])) {
-    costRaw = parts[0];
-    durationText = "مؤقتة";
-  } else if (parts.length >= 2 && parsePositiveBigInt(parts[parts.length - 1])) {
-    costRaw = parts[parts.length - 1];
-    durationText = parts.slice(0, -1).join(" ").trim() || "مؤقتة";
-  } else {
-    const match = cleaned.match(/^(.*?)\s+([0-9٠-٩۰-۹]+)$/);
-    if (match) {
-      durationText = (match[1] || "").trim() || "مؤقتة";
-      costRaw = (match[2] || "").trim();
-    }
-  }
-
-  const cost = parsePositiveBigInt(costRaw);
-  if (!cost) return null;
-  return { durationText, cost };
-}
-
 function extractCommandArgsWithoutMentions(fullText, commandPrefix) {
   return fullText.slice(commandPrefix.length).replace(/@[0-9]+/g, '').trim();
 }
@@ -1329,31 +1190,6 @@ async function handleIncomingMessage(sock, msg) {
     }
   }
 
-  if (text === ".اشتراك" || text.startsWith(".اشتراك")) {
-    const rawSub = text.replace(/^\.اشتراك\s*/i, "").trim();
-    const parsedSub = parseSubscriptionInput(rawSub);
-    if (!parsedSub) {
-      return void await safeSend(sock, chatId, { text: "*🌙اكتب: .اشتراك [المدة] [المبلغ]🌙*" }, msg);
-    }
-    const userProfile = getUserProfile(senderJid);
-    const isInfinite = isUserInfiniteMoney(userProfile);
-    const currentBal = toBigIntSafe(userProfile.money);
-    if (!isInfinite && currentBal < parsedSub.cost) {
-      return void await safeSend(sock, chatId, { text: "*🌙ليس معك رصيد كافي🌙*" }, msg);
-    }
-    if (!isInfinite) {
-      userProfile.money = (currentBal - parsedSub.cost).toString();
-    }
-    userProfile.subscription = {
-      duration: parsedSub.durationText,
-      cost: parsedSub.cost.toString(),
-      subscribedAt: Date.now()
-    };
-    userProfile.aiEnabled = true;
-    savePersistentData();
-    return void await safeSend(sock, chatId, { text: "*🌙تم اشتراك " + parsedSub.durationText + " في لونار AI🌙*" }, msg);
-  }
-
   if (quotedId && !text.startsWith(".") && text !== "1" && text !== "2") {
     const quotedMsgObj = getContextInfo(msg)?.quotedMessage;
     const quotedSender = getContextInfo(msg)?.participant || "";
@@ -1365,14 +1201,14 @@ async function handleIncomingMessage(sock, msg) {
       pendingSongRequests.has(quotedId)
     );
     if (isReplyToBot) {
-      const aiReply = await generateLunarAiReply(text, senderJid);
+      const aiReply = await generateLunarAiReply(text, senderJid, chatId);
       return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
     }
   }
 
-  if (!text.startsWith(".") && isAiModeEnabled(getUserProfile(senderJid)) && hasAnyMention(msg, text)) {
+  if (!text.startsWith(".") && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid) && hasAnyMention(msg, text)) {
     const cleanPrompt = text.replace(/@[^\s]+/g, "").trim() || "مرحبا";
-    const aiReply = await generateLunarAiReply(cleanPrompt, senderJid);
+    const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
     return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
   }
 
@@ -1416,23 +1252,15 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text === ".سويتش" || text.startsWith(".سويتش ")) {
-    const userProf = getUserProfile(senderJid);
-    const currentlyAi = isAiModeEnabled(userProf);
+    const currentlyAi = Boolean(getActiveSwitchSession(chatId, senderJid)?.active);
 
     if (currentlyAi) {
-      setAiModeEnabled(userProf, false);
-      userProf.activeSwitch = "bot";
-      if (typeof savePersistentData === "function") savePersistentData();
+      closeSwitchSession(chatId, senderJid);
       return void await safeSend(sock, chatId, { text: "*🌙تم الرجوع لمود البوت🌙*" }, msg);
     }
 
-    setAiModeEnabled(userProf, true);
-    userProf.activeSwitch = typeof getLunarTierName === "function" ? getLunarTierName(userProf) : "Lunar-AI";
-    if (typeof savePersistentData === "function") savePersistentData();
-    const switchMsg = typeof buildSwitchModeMessage === "function"
-      ? buildSwitchModeMessage(userProf)
-      : "_*🌙تم التبديل لمود Lunar-AI🌙*_";
-    return void await safeSend(sock, chatId, { text: switchMsg }, msg);
+    openSwitchSession(chatId, senderJid);
+    return void await safeSend(sock, chatId, { text: "_*🌙تم التبديل لمود Lunar-AI🌙*_" }, msg);
   }
 
   if (text === '.منشن') {
