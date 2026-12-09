@@ -718,7 +718,7 @@ function buildSmartConversationalFallback(promptText, recentMessages) {
     return "أهلاً بك يا صديقي، أنا بخير والحمد لله. كيف حالك أنت ووش نقدر نبدأ فيه اليوم؟";
   }
   if (/(كيف حالك|عامل ايه|اخبارك|شلونك|كيفك)/i.test(q)) {
-    return "أنا تمام وزي الفل، شغال ومستعد معاك. وأنت كيف أمورك؟";
+    return "أنا تمام وزي الفل، شغال ومصحصح معاك. وأنت كيف أمورك؟";
   }
   if (/(اسمك|مين انت|من انت)/i.test(q)) {
     return "أنا لونار، مساعدك الذكي في الشات. أقدر أساعدك في الأسئلة، الأفكار، الكتابة، والحسابات.";
@@ -1152,12 +1152,26 @@ function getMessageText(msg) {
   if (typeof m.videoMessage?.caption === "string") return m.videoMessage.caption.trim();
   return "";
 }
+
 function isBotOwnReply(text) {
-  if (!text) return true;
-  if (text.trim().startsWith(".")) return false;
-  if (text.startsWith("🌙جاري البحث") || text.startsWith("*🌙جاري البحث") || text.startsWith("*🌙 تم تحميل") || text.startsWith("*🌙 تم إرسال")) return true;
+  const t = String(text || "").trim();
+  if (!t) return true;
+  if (t.startsWith(".")) return false;
+  if (
+    t.startsWith("🌙جاري البحث") ||
+    t.startsWith("*🌙جاري البحث") ||
+    t.startsWith("*🌙 تم تحميل") ||
+    t.startsWith("*🌙 تم إرسال") ||
+    t.includes("[Lunar-AI]") ||
+    t.includes("[Lunar-Plus]") ||
+    t.includes("[Lunar-Pro]") ||
+    t.startsWith("*🌙مرحبا انا لونار🌙*")
+  ) {
+    return true;
+  }
   return false;
 }
+
 async function safeSend(sock, jid, content, quoted) {
   try { return await sock.sendMessage(jid, content, quoted ? { quoted } : undefined); }
   catch (err) { console.log('SEND ERROR:', err?.message || err); return null; }
@@ -1228,6 +1242,8 @@ function extractCommandArgsWithoutMentions(fullText, commandPrefix) {
 
 async function handleIncomingMessage(sock, msg) {
   if (!msg || !msg.message || !msg.key?.id) return;
+  if (msg.key.fromMe) return;
+
   const msgId = msg.key.id;
   if (processedIds.has(msgId)) return;
   processedIds.add(msgId);
@@ -1238,7 +1254,9 @@ async function handleIncomingMessage(sock, msg) {
   registerAdminIfMatched(msg);
 
   const text = getMessageText(msg);
-  if (text && (text.trim() === ".بوت" || text.trim() === "🌙.بوت🌙")) {
+  if (!text || isBotOwnReply(text)) return;
+
+  if (text.trim() === ".بوت" || text.trim() === "🌙.بوت🌙") {
     try {
       await sock.sendMessage(chatId, { text: "*🌙مرحبا انا لونار🌙*\n*🌙.منيو لفتح الاوامر🌙*" }, { quoted: msg });
     } catch (e) {
@@ -1251,7 +1269,6 @@ async function handleIncomingMessage(sock, msg) {
   if (text && typeof handleLunarExtraGameCommands === "function" && await handleLunarExtraGameCommands(sock, chatId, msg, text)) {
     return;
   }
-  if (!text || isBotOwnReply(text)) return;
 
   const senderJid = getPrimarySenderJid(msg);
   if (typeof text !== "undefined" && text && !text.startsWith(".") && typeof checkAndHandleGameWinner === "function" && await checkAndHandleGameWinner(sock, chatId, msg, senderJid, text)) {
