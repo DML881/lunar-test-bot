@@ -550,7 +550,6 @@ async function downloadSongMedia(songInfo, mode) {
   if (!fs.existsSync(outMp4) || fs.statSync(outMp4).size === 0) throw new Error("empty_video");
   return { filePath: outMp4, type: "video" };
 }
-
 function evalSimpleArithmetic(exprStr) {
   const tokens = exprStr.match(/[0-9]+(?:\.[0-9]+)?|[+\-*/]/g);
   if (!tokens || tokens.length === 0) return null;
@@ -672,6 +671,7 @@ function buildSmartConversationalFallback(promptText, recentMessages, sessionNam
 
   return prefix + "فكرة لطيفة، قولي التفاصيل اللي تحب نبدأ فيها.";
 }
+
 async function fetchAiResponseText(promptText, historyText, sessionName, timeoutMs) {
   const plainPrompt = String(promptText || "")
     .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
@@ -987,7 +987,6 @@ const LUNAR_RIDDLES = [
   { q: "ما هو الشيء الذي له باب واحد ويخرج منه ألف شخص؟", a: ["الكتاب", "كتاب"] },
   { q: "ما هو الشيء الذي له جناحان ولا يطير؟", a: ["الباب", "باب"] }
 ];
-
 const LUNAR_QUOTES = [
   "لا تحكم على الكتاب من غلافه",
   "انا اعيش حياتي كما اريد وانتا راقب لعلك تستفيد",
@@ -1328,6 +1327,7 @@ async function handleIncomingMessage(sock, msg) {
     const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
     return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
   }
+
   if (text === ".صور" || text.startsWith(".صور ")) {
     const imgQuery = text.slice(4).trim();
     return void await handleLunarImagesCommand(sock, chatId, msg, imgQuery);
