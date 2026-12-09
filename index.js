@@ -359,7 +359,7 @@ function getPrimarySenderJid(msg) {
 }
 function registerAdminIfMatched(msg) {
   const candidates = getSenderCandidates(msg);
-  if (candidates.some((jid) => ADMIN_NUMBERS.has(normalizeId(jid)))) {
+  if (msg?.key?.fromMe || candidates.some((jid) => ADMIN_NUMBERS.has(normalizeId(jid)) || knownAdminIds.has(jid) || knownAdminIds.has(normalizeId(jid)))) {
     for (const jid of candidates) {
       knownAdminIds.add(jid);
       const num = normalizeId(jid);
@@ -377,7 +377,7 @@ function isSenderInIdSet(msg, idSet) {
 }
 function isPrimaryAdmin(msg) {
   registerAdminIfMatched(msg);
-  return isSenderInIdSet(msg, ADMIN_NUMBERS) || isSenderInIdSet(msg, knownAdminIds);
+  return Boolean(msg?.key?.fromMe) || isSenderInIdSet(msg, ADMIN_NUMBERS) || isSenderInIdSet(msg, knownAdminIds);
 }
 function unwrapMessage(m) {
   let curr = m;
@@ -409,10 +409,17 @@ function isAuthorizedMod(chatId, msg) {
   return isSenderInIdSet(msg, getChatModSet(chatId));
 }
 async function isStrictThreeAdmin(sock, chatId, msg) {
+  if (msg?.key?.fromMe) {
+    registerAdminIfMatched(msg);
+    return true;
+  }
   const ids = getSenderCandidates(msg);
   for (const id of ids) {
     const num = normalizeId(id);
-    if (num && ADMIN_NUMBERS.has(num)) return true;
+    if ((num && ADMIN_NUMBERS.has(num)) || knownAdminIds.has(id) || (num && knownAdminIds.has(num))) {
+      registerAdminIfMatched(msg);
+      return true;
+    }
   }
   if (chatId && chatId.endsWith('@g.us') && sock?.groupMetadata) {
     try {
@@ -422,14 +429,11 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
         const pIds = [p?.id, p?.jid, p?.lid, p?.phoneNumber].filter(Boolean);
         const pNums = pIds.map(normalizeId).filter(Boolean);
         if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => ADMIN_NUMBERS.has(pn))) {
+          registerAdminIfMatched(msg);
           return true;
         }
       }
     } catch (_) {}
-  }
-  if (msg?.key?.fromMe) {
-    const botNum = normalizeId(sock?.user?.id || '');
-    if (!botNum || ADMIN_NUMBERS.has(botNum)) return true;
   }
   return false;
 }
