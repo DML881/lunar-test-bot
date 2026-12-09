@@ -117,10 +117,6 @@ const userGamesBanned = new Map();
 const adminWinEnabledChats = new Map();
 const activeSwitchSessions = new Map();
 
-let isStarting = false;
-let reconnectTimer = null;
-let activeSock = null;
-
 function isInfinitySymbol(raw) {
   if (!raw) return false;
   const s = String(raw).trim();
@@ -164,11 +160,6 @@ function toBigIntSafe(val) {
 
 function isUserInfiniteMoney(profile) {
   return Boolean(profile?.infiniteMoney) || isInfinitySymbol(profile?.money);
-}
-
-function formatMoneyDisplay(profile) {
-  if (isUserInfiniteMoney(profile)) return '∞';
-  return toBigIntSafe(profile?.money).toString();
 }
 
 function normalizeId(jid) {
@@ -443,7 +434,7 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
   return false;
 }
 function canPlayGamesInChat(chatId, msg, isFromMe) {
-  const senderJid = isFromMe ? (activeSock?.user?.id || getPrimarySenderJid(msg)) : getPrimarySenderJid(msg);
+  const senderJid = isFromMe ? getPrimarySenderJid(msg) : getPrimarySenderJid(msg);
   if (isUserBannedFromGames(chatId, senderJid)) return false;
   if (areGamesBanned(chatId)) {
     return Boolean(isFromMe || isAuthorizedMod(chatId, msg));
@@ -1461,9 +1452,7 @@ async function handleIncomingMessage(sock, msg) {
       }, msg);
     }
     return void await safeSend(sock, chatId, {
-      text: currentMode === 'basic'
-        ? '*🌙المود الحالي: مود الاساسي🌙*'
-        : '*🌙المود الحالي: مود النقابة🌙*'
+      text: '*🌙اكتب .مود اسم مثلا: .مود الاساسي🌙*\n*🌙المودات: الاساسي/النقابة🌙*'
     }, msg);
   }
 
@@ -1963,7 +1952,7 @@ async function startBot() {
       version,
       logger: P({ level: 'silent' }),
       auth: state,
-      browser: Browsers.macOS('Desktop'),
+      browser: Browsers.ubuntu('Chrome'),
       keepAliveIntervalMs: 25000,
       connectTimeoutMs: 60000
     });
