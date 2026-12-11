@@ -56,6 +56,11 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
+const OWNER_IDS = new Set([
+  '201002707721',
+  '261761747910732'
+]);
+
 const ADMIN_NUMBERS = new Set([
   '201002707721',
   '201063533764',
@@ -310,6 +315,125 @@ const BASIC_MODE_MENU = [
   "*🌙سويتش🌙*"
 ].join("\n");
 
+const NEW_LUNAR_MENU = [
+  "*🌙اوامر الأدمن🌙*",
+  "*🌙فلوسي رقم🌙*",
+  "*🌙خصمي رقم🌙*",
+  "*🌙حظر @شخص🌙*",
+  "*🌙فك @شخص🌙*",
+  "*🌙حظر🌙*",
+  "*🌙فك🌙*",
+  "*🌙اشراف @شخص🌙*",
+  "*🌙تنزيل @شخص🌙*",
+  "*🌙ايقاف🌙*",
+  "*🌙تشغيل🌙*",
+  "*🌙صورة @شخص🌙*",
+  "*🌙صورة🌙*",
+  "*🌙لقب @شخص🌙*",
+  "*🌙لقب🌙*",
+  "*🌙فلوس رقم @شخص🌙*",
+  "*🌙خصم رقم @شخص🌙*",
+  "*🌙انذار @شخص🌙*",
+  "*🌙خصم انذار @شخص🌙*",
+  "*🌙طرد @شخص🌙*",
+  "*🌙طرد @الكل🌙*",
+  "*🌙رتبة @شخص🌙*",
+  "*🌙رتبة🌙*",
+  "*🌙بروفايل @شخص🌙*",
+  "*🌙القاب🌙*",
+  "*🌙فتح🌙*",
+  "*🌙قفل🌙*",
+  "*🌙منشن🌙*",
+  "*🌙اغنية🌙*",
+  "*🌙سويتش🌙*",
+  "*🌙مود🌙*",
+  "*🌙اوامر الالعاب🌙*",
+  "*🌙تركيب🌙*",
+  "*🌙اعلام🌙*",
+  "*🌙سؤال🌙*",
+  "*🌙كتابة🌙*",
+  "*🌙العاب🌙*",
+  "*🌙اوامر للكل🌙*",
+  "*🌙منيو🌙*",
+  "*🌙بروفايل🌙*",
+  "*🌙منح🌙*"
+].join("\n");
+
+const NEW_LUNAR_GAMES_LIST = [
+  "_*🌙LUNAR MINIGAMES🌙*_",
+  "_*🌙اعلام🌙*_",
+  "_*🌙كتابة🌙*_",
+  "_*🌙تفكيك🌙*_",
+  "_*🌙تركيب🌙*_",
+  "_*🌙سؤال🌙*_",
+  "_*🌙LUNAR MINIGAMES🌙*_"
+].join("\n");
+
+const LUNAR_RIDDLES = [
+  { q: "ما هو الشيء الذي له عين واحدة ولا يرى؟", a: ["الإبرة", "الابرة", "إبرة", "ابرة"] },
+  { q: "ما هو الشيء الذي كلما أخذت منه كَبُر؟", a: ["الحفرة", "حفرة"] },
+  { q: "ما هو الشيء الذي يصعد ولا ينزل أبدًا؟", a: ["العمر", "عمر"] },
+  { q: "ما هو الشيء الذي له أسنان ولا يعض؟", a: ["المشط", "مشط"] },
+  { q: "ما هو الشيء الذي يمشي بلا رجلين ويدخل الأذن؟", a: ["الصوت", "صوت"] },
+  { q: "ما هو الشيء الذي أمامك دائمًا ولا تراه؟", a: ["أنفك", "انفك", "الأنف", "الانف", "أنفي", "انفي"] },
+  { q: "ما هو الشيء الذي ينكسر بمجرد أن تنطق باسمه؟", a: ["الصمت", "صمت"] },
+  { q: "ما هو الشيء الذي له أربع أرجل ولا يمشي؟", a: ["الكرسي", "كرسي"] },
+  { q: "ما هو الشيء الذي في وسط السماء؟", a: ["حرف الميم", "الميم", "ميم"] },
+  { q: "ما هو الشيء الذي تستطيع أن تمسكه دون أن تلمسه؟", a: ["أنفاسك", "انفاسك", "النفس", "نفسك", "أنفاسي", "انفاسي"] },
+  { q: "ما هو الشيء الذي يتكلم جميع اللغات دون أن يتعلم؟", a: ["الصدى", "صدى"] },
+  { q: "ما هو الشيء الذي يمشي وهو واقف؟", a: ["الساعة", "ساعة"] },
+  { q: "ما هو الشيء الذي له قلب ولا يشعر؟", a: ["الخس", "خس"] },
+  { q: "ما هو الشيء الذي يصعد إلى الأعلى دون أن يتحرك؟", a: ["السلم", "سلم", "الدرج", "درج"] },
+  { q: "ما هو الشيء الذي يملأ الغرفة دون أن يشغل مكانًا؟", a: ["الضوء", "ضوء", "النور", "نور"] },
+  { q: "ما هو الشيء الذي له رقبة بلا رأس؟", a: ["الزجاجة", "زجاجة", "القارورة", "قارورة"] },
+  { q: "ما هو البيت الذي ليس له باب ولا نافذة؟", a: ["البيضة", "بيضة"] },
+  { q: "ما هو الشيء الذي يخترق الزجاج دون أن يكسره؟", a: ["الضوء", "ضوء", "النور", "نور"] },
+  { q: "ما هو الشيء الذي إذا وضعته في الثلاجة لا يبرد؟", a: ["الفلفل الحار", "فلفل حار", "الشطة", "شطة"] },
+  { q: "ما هو الشيء الذي يمشي على الماء دون أن يبتل؟", a: ["الظل", "ظل"] },
+  { q: "ما هو الشيء الذي له أوراق وليس شجرة؟", a: ["الكتاب", "كتاب", "الدفتر", "دفتر"] },
+  { q: "ما هو الشيء الذي تراه في الليل ثلاث مرات وفي النهار مرة واحدة؟", a: ["حرف اللام", "اللام", "لام"] },
+  { q: "ما هو الشيء الذي كلما أخذت منه زاد؟", a: ["العلم", "علم", "المعرفة", "معرفة"] },
+  { q: "ما هو الشيء الذي له لسان ولا يتكلم؟", a: ["الحذاء", "حذاء"] },
+  { q: "ما هو الشيء الذي يبكي بلا عيون؟", a: ["السحاب", "سحاب", "الغيم", "غيم", "الغيمة", "غيمة"] },
+  { q: "ما هو الشيء الذي يصعد وينزل ولا يتحرك؟", a: ["المصعد", "مصعد", "الاسانسير", "أسانسير", "اسانسير"] },
+  { q: "ما هو الشيء الذي يوجد في كل مكان ولا يراه أحد؟", a: ["الهواء", "هواء"] },
+  { q: "ما هو الشيء الذي له وجهان ولا يضحك؟", a: ["العملة", "عملة", "النقود", "نقود"] },
+  { q: "ما هو الشيء الذي يأكل ولا يشبع؟", a: ["النار", "نار"] },
+  { q: "ما هو الشيء الذي يجري ولا يمشي؟", a: ["النهر", "نهر"] },
+  { q: "ما هو الشيء الذي يكون أمامك وخلفك في نفس الوقت؟", a: ["الطريق", "طريق"] },
+  { q: "ما هو الشيء الذي لا يدخل إلا إذا ضربته على رأسه؟", a: ["المسمار", "مسمار"] },
+  { q: "ما هو الشيء الذي له عينان ولا يرى؟", a: ["المقص", "مقص"] },
+  { q: "ما هو الشيء الذي يمشي بلا رجلين ويبكي بلا عينين؟", a: ["السحاب", "سحاب", "الغيم", "غيم"] },
+  { q: "ما هو الشيء الذي إذا وضعته في الماء مات؟", a: ["النار", "نار"] },
+  { q: "ما هو الشيء الذي يوجد في الشتاء خمس مرات وفي الصيف ثلاث مرات؟", a: ["النقاط", "نقاط", "النقط", "نقط"] },
+  { q: "ما هو الشيء الذي يطير بلا أجنحة؟", a: ["الوقت", "وقت", "الزمن", "زمن"] },
+  { q: "ما هو الشيء الذي له رأس ولا يفكر؟", a: ["المسمار", "مسمار"] },
+  { q: "ما هو الشيء الذي يقرأ بلا لسان؟", a: ["الكتاب", "كتاب"] },
+  { q: "ما هو الشيء الذي يصعد إلى السماء ولا يعود؟", a: ["الدخان", "دخان"] },
+  { q: "ما هو الشيء الذي يمشي على أربع في الصباح واثنتين في الظهر وثلاث في المساء؟", a: ["الإنسان", "الانسان", "إنسان", "انسان"] },
+  { q: "ما هو الشيء الذي يملك مدينة بلا بيوت ونهرًا بلا ماء؟", a: ["الخريطة", "خريطة", "الخارطة", "خارطة"] },
+  { q: "ما هو الشيء الذي يرى كل شيء ولا يملك عيونًا؟", a: ["المرآة", "المراة", "مرآة", "مراة"] },
+  { q: "ما هو الشيء الذي يخاف من الشمس؟", a: ["الثلج", "ثلج", "الجليد", "جليد"] },
+  { q: "ما هو الشيء الذي يدخل الماء ولا يبتل؟", a: ["الضوء", "ضوء", "النور", "نور"] },
+  { q: "ما هو الشيء الذي يكون في يدك دائمًا؟", a: ["خطوط يدك", "خطوط اليد", "بصماتك", "بصمات اليد"] },
+  { q: "ما هو الشيء الذي يمشي بلا توقف ولا يتعب؟", a: ["الزمن", "زمن", "الوقت", "وقت"] },
+  { q: "ما هو الشيء الذي يفتح بلا مفتاح؟", a: ["البيضة", "بيضة"] },
+  { q: "ما هو الشيء الذي له باب واحد ويخرج منه ألف شخص؟", a: ["الكتاب", "كتاب"] },
+  { q: "ما هو الشيء الذي له جناحان ولا يطير؟", a: ["الباب", "باب"] }
+];
+
+const LUNAR_QUOTES = [
+  "لا تحكم على الكتاب من غلافه",
+  "انا اعيش حياتي كما اريد وانتا راقب لعلك تستفيد",
+  "نافق تجد الف مرافق قل الحقيقة ينقلبو عليك في دقيقة",
+  "البعض يريد منك ولا يريدك انت والبعض يريدك انت ولا يريد منك",
+  "اشخاص يحبونك وقت الفراغ واشخاص يتفرغون لحبك",
+  "الابواب المغلقة امامك ولو علمت ما خلفها لشكرت ﷲ كثيرا على إغلاقها",
+  "الوصول يحتاج الي ثبات  اكثر مما يحتاج السرعة"
+];
+
+const activeMinigameRounds = new Map();
+
 function getChatModSet(chatId) {
   if (!chatModerators.has(chatId)) chatModerators.set(chatId, new Set());
   return chatModerators.get(chatId);
@@ -346,40 +470,70 @@ function setUserBannedFromGames(chatId, jid, banned) {
 function isAdminWinEnabled(chatId) { return Boolean(adminWinEnabledChats.get(chatId)); }
 function setAdminWinEnabled(chatId, enabled) { adminWinEnabledChats.set(chatId, Boolean(enabled)); }
 
-function getSenderCandidates(msg) {
+function getSenderCandidates(msg, sock) {
   return [...new Set([
-    msg.key?.participant,
-    msg.key?.participantPn,
-    msg.key?.participantLid,
-    msg.key?.remoteJid,
-    msg.key?.remoteJidAlt
+    msg?.key?.participant,
+    msg?.key?.participantPn,
+    msg?.key?.participantLid,
+    msg?.key?.remoteJid,
+    msg?.key?.remoteJidAlt,
+    sock?.user?.id,
+    sock?.user?.lid
   ].filter(Boolean))];
 }
+
 function getPrimarySenderJid(msg) {
-  return msg.key?.participant || msg.key?.participantPn || msg.key?.remoteJid || '';
+  return msg?.key?.participant || msg?.key?.participantPn || msg?.key?.participantLid || msg?.key?.remoteJid || '';
 }
-function registerAdminIfMatched(msg) {
-  const candidates = getSenderCandidates(msg);
-  if (msg?.key?.fromMe || candidates.some((jid) => ADMIN_NUMBERS.has(normalizeId(jid)) || knownAdminIds.has(jid) || knownAdminIds.has(normalizeId(jid)))) {
-    for (const jid of candidates) {
+
+function getAuthState(sock, msg) {
+  const isFromMe = Boolean(msg?.key?.fromMe);
+  const candidates = getSenderCandidates(msg, sock);
+  let isFromOwner = false;
+  let isFromAdmin = false;
+
+  for (const id of candidates) {
+    const num = normalizeId(id);
+    if (!num) continue;
+    if (OWNER_IDS.has(num) || OWNER_IDS.has(id)) isFromOwner = true;
+    if (ADMIN_NUMBERS.has(num) || ADMIN_NUMBERS.has(id) || knownAdminIds.has(num) || knownAdminIds.has(id)) {
+      isFromAdmin = true;
+    }
+  }
+
+  return {
+    isFromMe,
+    isFromOwner,
+    isFromAdmin,
+    ok: Boolean(isFromMe || isFromOwner || isFromAdmin)
+  };
+}
+
+function registerAdminIfMatched(msg, sock) {
+  const st = getAuthState(sock, msg);
+  if (st.ok) {
+    for (const jid of getSenderCandidates(msg, sock)) {
       knownAdminIds.add(jid);
       const num = normalizeId(jid);
       if (num) knownAdminIds.add(num);
     }
   }
 }
-function isSenderInIdSet(msg, idSet) {
-  for (const jid of getSenderCandidates(msg)) {
+
+function isSenderInIdSet(msg, idSet, sock) {
+  for (const jid of getSenderCandidates(msg, sock)) {
     const num = normalizeId(jid);
     if (idSet.has(jid) || (num && idSet.has(num))) return true;
     if (num && [...idSet].some((entry) => normalizeId(entry) === num || entry === num)) return true;
   }
   return false;
 }
-function isPrimaryAdmin(msg) {
-  registerAdminIfMatched(msg);
-  return Boolean(msg?.key?.fromMe) || isSenderInIdSet(msg, ADMIN_NUMBERS) || isSenderInIdSet(msg, knownAdminIds);
+
+function isPrimaryAdmin(msg, sock) {
+  registerAdminIfMatched(msg, sock);
+  return getAuthState(sock, msg).ok || isSenderInIdSet(msg, knownAdminIds, sock);
 }
+
 function unwrapMessage(m) {
   let curr = m;
   while (curr) {
@@ -392,6 +546,7 @@ function unwrapMessage(m) {
   }
   return curr;
 }
+
 function getContextInfo(msg) {
   const m = unwrapMessage(msg?.message);
   return m ? (m.extendedTextMessage?.contextInfo || m.imageMessage?.contextInfo || null) : null;
@@ -405,32 +560,18 @@ function getQuotedImageMessage(msg) {
   const quoted = unwrapMessage(getContextInfo(msg)?.quotedMessage);
   return quoted?.imageMessage || null;
 }
-function isAuthorizedMod(chatId, msg) {
-  if (isPrimaryAdmin(msg)) return true;
-  return isSenderInIdSet(msg, getChatModSet(chatId));
+function isAuthorizedMod(chatId, msg, sock) {
+  if (isPrimaryAdmin(msg, sock)) return true;
+  return isSenderInIdSet(msg, getChatModSet(chatId), sock);
 }
+
 async function isStrictThreeAdmin(sock, chatId, msg) {
-  if (msg?.key?.fromMe) {
-    registerAdminIfMatched(msg);
+  const st = getAuthState(sock, msg);
+  if (st.ok) {
+    registerAdminIfMatched(msg, sock);
     return true;
   }
-  const ids = getSenderCandidates(msg);
-  const botId = sock?.user?.id || sock?.user?.lid || '';
-  const botNum = normalizeId(botId);
-  for (const id of ids) {
-    const num = normalizeId(id);
-    if ((num && ADMIN_NUMBERS.has(num)) || (botNum && num === botNum) || knownAdminIds.has(id) || (num && knownAdminIds.has(num))) {
-      registerAdminIfMatched(msg);
-      return true;
-    }
-  }
-  if (chatId && !chatId.endsWith('@g.us')) {
-    const chatNum = normalizeId(chatId);
-    if (chatNum && (ADMIN_NUMBERS.has(chatNum) || (botNum && chatNum === botNum))) {
-      registerAdminIfMatched(msg);
-      return true;
-    }
-  }
+  const ids = getSenderCandidates(msg, sock);
   if (chatId && chatId.endsWith('@g.us') && sock?.groupMetadata) {
     try {
       const meta = await sock.groupMetadata(chatId);
@@ -438,8 +579,8 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
       for (const p of meta?.participants || []) {
         const pIds = [p?.id, p?.jid, p?.lid, p?.phoneNumber].filter(Boolean);
         const pNums = pIds.map(normalizeId).filter(Boolean);
-        if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => ADMIN_NUMBERS.has(pn) || (botNum && pn === botNum))) {
-          registerAdminIfMatched(msg);
+        if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => ADMIN_NUMBERS.has(pn) || OWNER_IDS.has(pn))) {
+          registerAdminIfMatched(msg, sock);
           return true;
         }
       }
@@ -447,16 +588,17 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
   }
   return false;
 }
-function canPlayGamesInChat(chatId, msg, isFromMe) {
-  const senderJid = isFromMe ? getPrimarySenderJid(msg) : getPrimarySenderJid(msg);
+
+function canPlayGamesInChat(chatId, msg, isFromMe, sock) {
+  const senderJid = getPrimarySenderJid(msg);
   if (isUserBannedFromGames(chatId, senderJid)) return false;
   if (areGamesBanned(chatId)) {
-    return Boolean(isFromMe || isAuthorizedMod(chatId, msg));
+    return Boolean(isFromMe || isAuthorizedMod(chatId, msg, sock));
   }
   return true;
 }
-function shouldCountWinForSender(chatId, msg, isFromMe) {
-  if (isFromMe || isAuthorizedMod(chatId, msg)) {
+function shouldCountWinForSender(chatId, msg, isFromMe, sock) {
+  if (isFromMe || isAuthorizedMod(chatId, msg, sock)) {
     return isAdminWinEnabled(chatId);
   }
   return true;
@@ -494,7 +636,7 @@ async function kickAllExceptAdminsAndBot(sock, chatId, senderJid) {
     const meta = await sock.groupMetadata(chatId);
     const botNum = normalizeId(sock.user?.id || '');
     const senderNum = normalizeId(senderJid);
-    const protectedNums = new Set([...ADMIN_NUMBERS, ...[...knownAdminIds].map(normalizeId).filter(Boolean), botNum, senderNum].filter(Boolean));
+    const protectedNums = new Set([...ADMIN_NUMBERS, ...OWNER_IDS, ...[...knownAdminIds].map(normalizeId).filter(Boolean), botNum, senderNum].filter(Boolean));
     const toKick = (meta?.participants || []).map((p) => p.id).filter((jid) => {
       if (!jid) return false;
       const num = normalizeId(jid);
@@ -619,6 +761,7 @@ async function downloadSongMedia(songInfo, mode) {
   if (!fs.existsSync(outMp4) || fs.statSync(outMp4).size === 0) throw new Error("empty_video");
   return { filePath: outMp4, type: "video" };
 }
+
 function evalSimpleArithmetic(exprStr) {
   const tokens = exprStr.match(/[0-9]+(?:\.[0-9]+)?|[+\-*/]/g);
   if (!tokens || tokens.length === 0) return null;
@@ -958,124 +1101,6 @@ async function handleLunarImagesCommand(sock, chatId, msg, rawArgs) {
   return void await safeSend(sock, chatId, { text: "*🌙LUNAR IMAGES🌙*" }, msg);
 }
 
-const NEW_LUNAR_MENU = [
-  "*🌙اوامر الأدمن🌙*",
-  "*🌙فلوسي رقم🌙*",
-  "*🌙خصمي رقم🌙*",
-  "*🌙حظر @شخص🌙*",
-  "*🌙فك @شخص🌙*",
-  "*🌙حظر🌙*",
-  "*🌙فك🌙*",
-  "*🌙اشراف @شخص🌙*",
-  "*🌙تنزيل @شخص🌙*",
-  "*🌙ايقاف🌙*",
-  "*🌙تشغيل🌙*",
-  "*🌙صورة @شخص🌙*",
-  "*🌙صورة🌙*",
-  "*🌙لقب @شخص🌙*",
-  "*🌙لقب🌙*",
-  "*🌙فلوس رقم @شخص🌙*",
-  "*🌙خصم رقم @شخص🌙*",
-  "*🌙انذار @شخص🌙*",
-  "*🌙خصم انذار @شخص🌙*",
-  "*🌙طرد @شخص🌙*",
-  "*🌙طرد @الكل🌙*",
-  "*🌙رتبة @شخص🌙*",
-  "*🌙رتبة🌙*",
-  "*🌙بروفايل @شخص🌙*",
-  "*🌙القاب🌙*",
-  "*🌙فتح🌙*",
-  "*🌙قفل🌙*",
-  "*🌙منشن🌙*",
-  "*🌙اغنية🌙*",
-  "*🌙سويتش🌙*",
-  "*🌙مود🌙*",
-  "*🌙اوامر الالعاب🌙*",
-  "*🌙تركيب🌙*",
-  "*🌙اعلام🌙*",
-  "*🌙سؤال🌙*",
-  "*🌙كتابة🌙*",
-  "*🌙العاب🌙*",
-  "*🌙اوامر للكل🌙*",
-  "*🌙منيو🌙*",
-  "*🌙بروفايل🌙*",
-  "*🌙منح🌙*"
-].join("\n");
-
-const NEW_LUNAR_GAMES_LIST = [
-  "_*🌙LUNAR MINIGAMES🌙*_",
-  "_*🌙اعلام🌙*_",
-  "_*🌙كتابة🌙*_",
-  "_*🌙تفكيك🌙*_",
-  "_*🌙تركيب🌙*_",
-  "_*🌙سؤال🌙*_",
-  "_*🌙LUNAR MINIGAMES🌙*_"
-].join("\n");
-
-const LUNAR_RIDDLES = [
-  { q: "ما هو الشيء الذي له عين واحدة ولا يرى؟", a: ["الإبرة", "الابرة", "إبرة", "ابرة"] },
-  { q: "ما هو الشيء الذي كلما أخذت منه كَبُر؟", a: ["الحفرة", "حفرة"] },
-  { q: "ما هو الشيء الذي يصعد ولا ينزل أبدًا؟", a: ["العمر", "عمر"] },
-  { q: "ما هو الشيء الذي له أسنان ولا يعض؟", a: ["المشط", "مشط"] },
-  { q: "ما هو الشيء الذي يمشي بلا رجلين ويدخل الأذن؟", a: ["الصوت", "صوت"] },
-  { q: "ما هو الشيء الذي أمامك دائمًا ولا تراه؟", a: ["أنفك", "انفك", "الأنف", "الانف", "أنفي", "انفي"] },
-  { q: "ما هو الشيء الذي ينكسر بمجرد أن تنطق باسمه؟", a: ["الصمت", "صمت"] },
-  { q: "ما هو الشيء الذي له أربع أرجل ولا يمشي؟", a: ["الكرسي", "كرسي"] },
-  { q: "ما هو الشيء الذي في وسط السماء؟", a: ["حرف الميم", "الميم", "ميم"] },
-  { q: "ما هو الشيء الذي تستطيع أن تمسكه دون أن تلمسه؟", a: ["أنفاسك", "انفاسك", "النفس", "نفسك", "أنفاسي", "انفاسي"] },
-  { q: "ما هو الشيء الذي يتكلم جميع اللغات دون أن يتعلم؟", a: ["الصدى", "صدى"] },
-  { q: "ما هو الشيء الذي يمشي وهو واقف؟", a: ["الساعة", "ساعة"] },
-  { q: "ما هو الشيء الذي له قلب ولا يشعر؟", a: ["الخس", "خس"] },
-  { q: "ما هو الشيء الذي يصعد إلى الأعلى دون أن يتحرك؟", a: ["السلم", "سلم", "الدرج", "درج"] },
-  { q: "ما هو الشيء الذي يملأ الغرفة دون أن يشغل مكانًا؟", a: ["الضوء", "ضوء", "النور", "نور"] },
-  { q: "ما هو الشيء الذي له رقبة بلا رأس؟", a: ["الزجاجة", "زجاجة", "القارورة", "قارورة"] },
-  { q: "ما هو البيت الذي ليس له باب ولا نافذة؟", a: ["البيضة", "بيضة"] },
-  { q: "ما هو الشيء الذي يخترق الزجاج دون أن يكسره؟", a: ["الضوء", "ضوء", "النور", "نور"] },
-  { q: "ما هو الشيء الذي إذا وضعته في الثلاجة لا يبرد؟", a: ["الفلفل الحار", "فلفل حار", "الشطة", "شطة"] },
-  { q: "ما هو الشيء الذي يمشي على الماء دون أن يبتل؟", a: ["الظل", "ظل"] },
-  { q: "ما هو الشيء الذي له أوراق وليس شجرة؟", a: ["الكتاب", "كتاب", "الدفتر", "دفتر"] },
-  { q: "ما هو الشيء الذي تراه في الليل ثلاث مرات وفي النهار مرة واحدة؟", a: ["حرف اللام", "اللام", "لام"] },
-  { q: "ما هو الشيء الذي كلما أخذت منه زاد؟", a: ["العلم", "علم", "المعرفة", "معرفة"] },
-  { q: "ما هو الشيء الذي له لسان ولا يتكلم؟", a: ["الحذاء", "حذاء"] },
-  { q: "ما هو الشيء الذي يبكي بلا عيون؟", a: ["السحاب", "سحاب", "الغيم", "غيم", "الغيمة", "غيمة"] },
-  { q: "ما هو الشيء الذي يصعد وينزل ولا يتحرك؟", a: ["المصعد", "مصعد", "الاسانسير", "أسانسير", "اسانسير"] },
-  { q: "ما هو الشيء الذي يوجد في كل مكان ولا يراه أحد؟", a: ["الهواء", "هواء"] },
-  { q: "ما هو الشيء الذي له وجهان ولا يضحك؟", a: ["العملة", "عملة", "النقود", "نقود"] },
-  { q: "ما هو الشيء الذي يأكل ولا يشبع؟", a: ["النار", "نار"] },
-  { q: "ما هو الشيء الذي يجري ولا يمشي؟", a: ["النهر", "نهر"] },
-  { q: "ما هو الشيء الذي يكون أمامك وخلفك في نفس الوقت؟", a: ["الطريق", "طريق"] },
-  { q: "ما هو الشيء الذي لا يدخل إلا إذا ضربته على رأسه؟", a: ["المسمار", "مسمار"] },
-  { q: "ما هو الشيء الذي له عينان ولا يرى؟", a: ["المقص", "مقص"] },
-  { q: "ما هو الشيء الذي يمشي بلا رجلين ويبكي بلا عينين؟", a: ["السحاب", "سحاب", "الغيم", "غيم"] },
-  { q: "ما هو الشيء الذي إذا وضعته في الماء مات؟", a: ["النار", "نار"] },
-  { q: "ما هو الشيء الذي يوجد في الشتاء خمس مرات وفي الصيف ثلاث مرات؟", a: ["النقاط", "نقاط", "النقط", "نقط"] },
-  { q: "ما هو الشيء الذي يطير بلا أجنحة؟", a: ["الوقت", "وقت", "الزمن", "زمن"] },
-  { q: "ما هو الشيء الذي له رأس ولا يفكر؟", a: ["المسمار", "مسمار"] },
-  { q: "ما هو الشيء الذي يقرأ بلا لسان؟", a: ["الكتاب", "كتاب"] },
-  { q: "ما هو الشيء الذي يصعد إلى السماء ولا يعود؟", a: ["الدخان", "دخان"] },
-  { q: "ما هو الشيء الذي يمشي على أربع في الصباح واثنتين في الظهر وثلاث في المساء؟", a: ["الإنسان", "الانسان", "إنسان", "انسان"] },
-  { q: "ما هو الشيء الذي يملك مدينة بلا بيوت ونهرًا بلا ماء؟", a: ["الخريطة", "خريطة", "الخارطة", "خارطة"] },
-  { q: "ما هو الشيء الذي يرى كل شيء ولا يملك عيونًا؟", a: ["المرآة", "المراة", "مرآة", "مراة"] },
-  { q: "ما هو الشيء الذي يخاف من الشمس؟", a: ["الثلج", "ثلج", "الجليد", "جليد"] },
-  { q: "ما هو الشيء الذي يدخل الماء ولا يبتل؟", a: ["الضوء", "ضوء", "النور", "نور"] },
-  { q: "ما هو الشيء الذي يكون في يدك دائمًا؟", a: ["خطوط يدك", "خطوط اليد", "بصماتك", "بصمات اليد"] },
-  { q: "ما هو الشيء الذي يمشي بلا توقف ولا يتعب؟", a: ["الزمن", "زمن", "الوقت", "وقت"] },
-  { q: "ما هو الشيء الذي يفتح بلا مفتاح؟", a: ["البيضة", "بيضة"] },
-  { q: "ما هو الشيء الذي له باب واحد ويخرج منه ألف شخص؟", a: ["الكتاب", "كتاب"] },
-  { q: "ما هو الشيء الذي له جناحان ولا يطير؟", a: ["الباب", "باب"] }
-];
-const LUNAR_QUOTES = [
-  "لا تحكم على الكتاب من غلافه",
-  "انا اعيش حياتي كما اريد وانتا راقب لعلك تستفيد",
-  "نافق تجد الف مرافق قل الحقيقة ينقلبو عليك في دقيقة",
-  "البعض يريد منك ولا يريدك انت والبعض يريدك انت ولا يريد منك",
-  "اشخاص يحبونك وقت الفراغ واشخاص يتفرغون لحبك",
-  "الابواب المغلقة امامك ولو علمت ما خلفها لشكرت ﷲ كثيرا على إغلاقها",
-  "الوصول يحتاج الي ثبات  اكثر مما يحتاج السرعة"
-];
-
-const activeMinigameRounds = new Map();
-
 function normalizeGameText(s) {
   return String(s || "")
     .replace(/[أإآ]/g, "ا")
@@ -1112,151 +1137,6 @@ function buildGameWinMessage(winnerJid, answerText, gameLabel) {
   ].join("\n");
 }
 
-module.exports = {
-  makeWASocket,
-  useMultiFileAuthState,
-  DisconnectReason,
-  fetchLatestBaileysVersion,
-  Browsers,
-  downloadContentFromMessage,
-  qrcode,
-  P,
-  fs,
-  path,
-  ADMIN_NUMBERS,
-  MOON_IMG_PATH,
-  TEST_VIDEO_PATH,
-  characters,
-  flagsList,
-  activeGames,
-  pendingSongRequests,
-  processedIds,
-  activeSwitchSessions,
-  activeMinigameRounds,
-  isInfinitySymbol,
-  parsePositiveBigInt,
-  toBigIntSafe,
-  isUserInfiniteMoney,
-  normalizeId,
-  savePersistentData,
-  getBotMode,
-  setBotMode,
-  reactWithEmoji,
-  getUserProfile,
-  WIN_MESSAGE,
-  ADMIN_ONLY_MESSAGE,
-  GAMES_BANNED_MESSAGE,
-  BASIC_MODE_MENU,
-  NEW_LUNAR_MENU,
-  NEW_LUNAR_GAMES_LIST,
-  LUNAR_RIDDLES,
-  LUNAR_QUOTES,
-  isChatMuted,
-  setChatMuted,
-  areGamesBanned,
-  setGamesBanned,
-  setUserBannedFromGames,
-  isAdminWinEnabled,
-  setAdminWinEnabled,
-  getPrimarySenderJid,
-  isPrimaryAdmin,
-  getContextInfo,
-  getQuotedStanzaId,
-  getMentionedJids,
-  getQuotedImageMessage,
-  isAuthorizedMod,
-  isStrictThreeAdmin,
-  canPlayGamesInChat,
-  shouldCountWinForSender,
-  updateGroupAdminRole,
-  setGroupAnnouncementMode,
-  kickGroupMember,
-  kickAllExceptAdminsAndBot,
-  formatSpaced,
-  fetchSongDetails,
-  downloadImageBuffer,
-  downloadSongMedia,
-  openSwitchSession,
-  closeSwitchSession,
-  getActiveSwitchSession,
-  generateLunarAiReply,
-  isAiModeEnabled,
-  handleLunarImagesCommand,
-  normalizeGameText,
-  awardLunarCoinsToWinner,
-  buildGameWinMessage
-};
-const {
-  makeWASocket,
-  useMultiFileAuthState,
-  DisconnectReason,
-  fetchLatestBaileysVersion,
-  Browsers,
-  downloadContentFromMessage,
-  qrcode,
-  P,
-  fs,
-  path,
-  MOON_IMG_PATH,
-  TEST_VIDEO_PATH,
-  characters,
-  flagsList,
-  activeGames,
-  pendingSongRequests,
-  processedIds,
-  activeMinigameRounds,
-  isInfinitySymbol,
-  parsePositiveBigInt,
-  toBigIntSafe,
-  isUserInfiniteMoney,
-  normalizeId,
-  savePersistentData,
-  getBotMode,
-  setBotMode,
-  reactWithEmoji,
-  getUserProfile,
-  WIN_MESSAGE,
-  ADMIN_ONLY_MESSAGE,
-  GAMES_BANNED_MESSAGE,
-  BASIC_MODE_MENU,
-  NEW_LUNAR_MENU,
-  NEW_LUNAR_GAMES_LIST,
-  LUNAR_RIDDLES,
-  LUNAR_QUOTES,
-  isChatMuted,
-  setChatMuted,
-  setGamesBanned,
-  setUserBannedFromGames,
-  setAdminWinEnabled,
-  getPrimarySenderJid,
-  getContextInfo,
-  getQuotedStanzaId,
-  getMentionedJids,
-  getQuotedImageMessage,
-  isAuthorizedMod,
-  isStrictThreeAdmin,
-  canPlayGamesInChat,
-  shouldCountWinForSender,
-  updateGroupAdminRole,
-  setGroupAnnouncementMode,
-  kickGroupMember,
-  kickAllExceptAdminsAndBot,
-  formatSpaced,
-  fetchSongDetails,
-  downloadImageBuffer,
-  downloadSongMedia,
-  openSwitchSession,
-  closeSwitchSession,
-  getActiveSwitchSession,
-  generateLunarAiReply,
-  isAiModeEnabled,
-  handleLunarImagesCommand,
-  normalizeGameText,
-  awardLunarCoinsToWinner,
-  buildGameWinMessage
-} = require('./lunar_part1.js');
-
-const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 let isStarting = false;
 let reconnectTimer = null;
 let activeSock = null;
@@ -1266,7 +1146,7 @@ async function checkAndHandleGameWinner(sock, chatId, msg, senderJid, rawText, i
   if (!round) return false;
   const cleanMsg = String(rawText || "").trim();
   if (!cleanMsg || cleanMsg.startsWith(".")) return false;
-  if (!canPlayGamesInChat(chatId, msg, isFromMe)) return false;
+  if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return false;
 
   let isMatch = false;
   let displayAnswer = "";
@@ -1292,7 +1172,7 @@ async function checkAndHandleGameWinner(sock, chatId, msg, senderJid, rawText, i
   if (!isMatch) return false;
 
   activeMinigameRounds.delete(chatId);
-  if (shouldCountWinForSender(chatId, msg, isFromMe)) {
+  if (shouldCountWinForSender(chatId, msg, isFromMe, sock)) {
     awardLunarCoinsToWinner(senderJid, 5);
     const winText = buildGameWinMessage(senderJid, displayAnswer, gameLabel);
     await safeSend(sock, chatId, { text: winText, mentions: [senderJid] }, msg);
@@ -1316,7 +1196,7 @@ async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = 
     return true;
   }
   if (text === ".كتابة") {
-    if (!canPlayGamesInChat(chatId, msg, isFromMe)) {
+    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) {
       await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
       return true;
     }
@@ -1326,7 +1206,7 @@ async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = 
     return true;
   }
   if (text === ".سؤال") {
-    if (!canPlayGamesInChat(chatId, msg, isFromMe)) {
+    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) {
       await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
       return true;
     }
@@ -1378,10 +1258,16 @@ function isBotOwnReply(text) {
 }
 
 async function safeSend(sock, jid, content, quoted) {
-  try { return await sock.sendMessage(jid, content, quoted ? { quoted } : undefined); }
-  catch (err) {
+  try {
+    const txt = String(content?.text || content?.caption || "");
+    if (txt.includes("هذا الأمر للأدمن فقط") && quoted && getAuthState(sock, quoted).ok) {
+      console.log("[TERMUX_DBG] Blocked ADMIN_ONLY_MESSAGE for owner/admin", getAuthState(sock, quoted));
+      return null;
+    }
+    return await sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
+  } catch (err) {
     const m = String(err?.message || err || "");
-    if (!m.includes("bad-request")) console.log('SEND ERROR:', m);
+    if (!m.includes("bad-request")) console.log("SEND ERROR:", m);
     return null;
   }
 }
@@ -1441,10 +1327,23 @@ async function handleIncomingMessage(sock, msg) {
   const text = getMessageText(msg);
   if (!text || isBotOwnReply(text)) return;
 
-  const isFromMe = Boolean(msg.key.fromMe);
+  const auth = getAuthState(sock, msg);
+  const isFromMe = auth.isFromMe;
   const senderJid = isFromMe ? (sock.user?.id || getPrimarySenderJid(msg)) : getPrimarySenderJid(msg);
   const isStrictAdmin = await isStrictThreeAdmin(sock, chatId, msg);
   const currentMode = getBotMode(chatId);
+
+  if (text.startsWith(".")) {
+    console.log("[CMD_TRACE]", {
+      cmd: text,
+      isFromMe: auth.isFromMe,
+      isFromOwner: auth.isFromOwner,
+      isFromAdmin: auth.isFromAdmin,
+      isStrictAdmin,
+      muted: isChatMuted(chatId),
+      mode: currentMode
+    });
+  }
 
   if (text === ".مود النقابة" || text === ".مود الاساسي" || text === ".مود الأساسي" || text === ".مود") {
     if (!isStrictAdmin) {
@@ -1568,9 +1467,9 @@ async function handleIncomingMessage(sock, msg) {
 
   if (activeGames.has(chatId)) {
     const game = activeGames.get(chatId);
-    if (canPlayGamesInChat(chatId, msg, isFromMe) && (!game.onlyAdmin || isStrictAdmin) && text === game.answer) {
+    if (canPlayGamesInChat(chatId, msg, isFromMe, sock) && (!game.onlyAdmin || isStrictAdmin) && text === game.answer) {
       activeGames.delete(chatId);
-      if (shouldCountWinForSender(chatId, msg, isFromMe)) {
+      if (shouldCountWinForSender(chatId, msg, isFromMe, sock)) {
         getUserProfile(senderJid).wins += 1;
         savePersistentData();
         return void await safeSend(sock, chatId, { text: WIN_MESSAGE }, msg);
@@ -1661,7 +1560,7 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text === '.منشن') {
-    if (!isStrictAdmin && !isAuthorizedMod(chatId, msg)) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
+    if (!isStrictAdmin && !isAuthorizedMod(chatId, msg, sock)) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (!chatId.endsWith('@g.us')) return;
     try {
       const meta = await sock.groupMetadata(chatId);
@@ -1934,21 +1833,21 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text === '.تفكيك') {
-    if (!canPlayGamesInChat(chatId, msg, isFromMe)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
+    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
     const chosen = characters[Math.floor(Math.random() * characters.length)];
     activeGames.set(chatId, { type: 'tafkik', answer: formatSpaced(chosen), onlyAdmin: false });
     return void await safeSend(sock, chatId, { text: `*🌙فكك الكلمة🌙*\n*🌙${chosen}🌙*` }, msg);
   }
 
   if (text === '.تركيب') {
-    if (!canPlayGamesInChat(chatId, msg, isFromMe)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
+    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
     const chosen = characters[Math.floor(Math.random() * characters.length)];
     activeGames.set(chatId, { type: 'tarkib', answer: chosen, onlyAdmin: false });
     return void await safeSend(sock, chatId, { text: `*🌙ركب الكلمة🌙*\n*🌙${formatSpaced(chosen)}🌙*` }, msg);
   }
 
   if (text === '.اعلام') {
-    if (!canPlayGamesInChat(chatId, msg, isFromMe)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
+    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
     const chosenFlag = flagsList[Math.floor(Math.random() * flagsList.length)];
     activeGames.set(chatId, { type: 'flag', answer: chosenFlag.name, onlyAdmin: false });
     return void await safeSend(sock, chatId, { text: `*🌙ما هو هذا العلم🌙*\n*🌙${chosenFlag.flag}🌙*` }, msg);
