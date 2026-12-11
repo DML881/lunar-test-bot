@@ -56,6 +56,8 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
+const FOUNDER_ID = '201002707721';
+
 const OWNER_IDS = new Set([
   '201002707721',
   '261761747910732'
@@ -159,6 +161,26 @@ const flagsList = [
   { flag: '🇸🇴', name: 'الصومال' }
 ];
 
+const DEFAULT_SECRET_QUESTIONS = [
+  { q: 'من هو افضل شخص في حياتك', answers: ['عبير'] },
+  { q: 'من هو افضل صديق في حياتك', answers: ['عبدالرحمن', 'عبد الرحمن'] },
+  { q: 'ما هي بلد صديقك المفضل', answers: ['مصر'] },
+  { q: 'ما هي بلد افضل شخص بحياتك', answers: ['المغرب', 'مغرب'] },
+  { q: 'ما البلد الذي تريد ان تسافرها', answers: ['المغرب', 'مغرب'] },
+  { q: 'ما تاريخ ميلادك', answers: ['2014/5/23', '2014-5-23', '2014/05/23', '23/5/2014'] },
+  { q: 'ما اسم اول نقابة دخلتها', answers: ['هينوكامي'] },
+  { q: 'ما لونك المفضل', answers: ['الاسود', 'الأسود', 'اسود', 'أسود'] },
+  { q: 'كم مره ركبت طائرة', answers: ['0', 'صفر', 'ولا مره', 'ولا مرة'] },
+  { q: 'ما هو اكتر شي ندمت عليه', answers: ['حب اشخاص لم يستحقو حبي', 'حب أشخاص لم يستحقوا حبي'] },
+  { q: 'ما هو اكتر كائن تخشاه', answers: ['العنكبوت', 'عنكبوت'] },
+  { q: 'كم عدد اخوتك', answers: ['3', 'ثلاثة', 'ثلاث', 'تلاتة', 'تلات'] },
+  { q: 'ما اغنيتك المفضلة', answers: ['Moonlight', 'moonlight'] },
+  { q: 'من افضل مغني اجنبي لك', answers: ['XXXTENTACION', 'xxxtentacion'] },
+  { q: 'من افضل مغني عربي لك', answers: ['توليت', 'توليت '] },
+  { q: 'من اول صديق عرفته', answers: ['فارس'] },
+  { q: 'ما افضل نوع كيك طبخته', answers: ['كيك اوريو', 'كيك أوريو', 'اوريو', 'أوريو'] }
+];
+
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -172,6 +194,7 @@ const gamesBannedChats = new Map();
 const userGamesBanned = new Map();
 const adminWinEnabledChats = new Map();
 const activeSwitchSessions = new Map();
+const activeSecretSessions = new Map();
 
 function isInfinitySymbol(raw) {
   if (!raw) return false;
@@ -264,7 +287,16 @@ function mergeUserEntry(target, incoming) {
 }
 
 function loadPersistentData() {
-  const empty = { users: {}, adminBalance: '0', modes: {} };
+  const empty = {
+    users: {},
+    adminBalance: '0',
+    modes: {},
+    secretConfig: {
+      password: null,
+      overrides: {},
+      customQuestions: []
+    }
+  };
   const primary = tryReadJsonFile(DATA_FILE);
   const backup = tryReadJsonFile(BACKUP_DATA_FILE);
   const source = primary || backup;
@@ -283,14 +315,23 @@ function loadPersistentData() {
     }
     mergeUserEntry(mergedUsers[canonicalKey], v);
   }
+  const sec = source.secretConfig && typeof source.secretConfig === 'object' ? source.secretConfig : {};
   return {
     users: mergedUsers,
     adminBalance: source.adminBalance !== undefined ? String(source.adminBalance) : '0',
-    modes: source.modes && typeof source.modes === 'object' ? source.modes : {}
+    modes: source.modes && typeof source.modes === 'object' ? source.modes : {},
+    secretConfig: {
+      password: typeof sec.password === 'string' && sec.password.trim() ? sec.password : null,
+      overrides: sec.overrides && typeof sec.overrides === 'object' ? sec.overrides : {},
+      customQuestions: Array.isArray(sec.customQuestions) ? sec.customQuestions : []
+    }
   };
 }
 
 const db = loadPersistentData();
+if (!db.secretConfig || typeof db.secretConfig !== 'object') {
+  db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
+}
 
 function savePersistentData() {
   try {
@@ -354,6 +395,7 @@ function getUserProfile(jid) {
 
 const WIN_MESSAGE = '*🌙مبروك لقد فزت🌙*';
 const ADMIN_ONLY_MESSAGE = '*🌙هذا الأمر للأدمن فقط🌙*';
+const FOUNDER_ONLY_MESSAGE = '*⚠️هذا الامر للمؤسس فقط⚠️*';
 const GAMES_BANNED_MESSAGE = '*🌙الالعاب مقفولة حاليا🌙*';
 
 const BASIC_MODE_MENU = [
@@ -366,7 +408,13 @@ const BASIC_MODE_MENU = [
 ].join("\n");
 
 const NEW_LUNAR_MENU = [
-  "*🌙اوامر الأدمن🌙*",
+  "*🌙👑اوامر المؤسس👑🌙*",
+  "*🌙سكريت🌙*",
+  "*🌙تعيين باس🌙*",
+  "*🌙ازالة الباس🌙*",
+  "*🌙تعيين اجابة🌙*",
+  "*🌙تعيين سؤال🌙*",
+  "*🌙🛡اوامر الأدمن🛡🌙*",
   "*🌙فلوسي رقم🌙*",
   "*🌙خصمي رقم🌙*",
   "*🌙حظر @شخص🌙*",
@@ -379,31 +427,33 @@ const NEW_LUNAR_MENU = [
   "*🌙تشغيل🌙*",
   "*🌙صورة @شخص🌙*",
   "*🌙صورة🌙*",
-  "*🌙لقب @شخص🌙*",
-  "*🌙لقب🌙*",
+  "*🌙لقب @شخص اسم🌙*",
+  "*🌙لقب اسم🌙*",
   "*🌙فلوس رقم @شخص🌙*",
   "*🌙خصم رقم @شخص🌙*",
   "*🌙انذار @شخص🌙*",
   "*🌙خصم انذار @شخص🌙*",
   "*🌙طرد @شخص🌙*",
   "*🌙طرد @الكل🌙*",
-  "*🌙رتبة @شخص🌙*",
-  "*🌙رتبة🌙*",
+  "*🌙رتبة @شخص اسم🌙*",
+  "*🌙رتبة اسم🌙*",
   "*🌙بروفايل @شخص🌙*",
   "*🌙القاب🌙*",
   "*🌙فتح🌙*",
   "*🌙قفل🌙*",
   "*🌙منشن🌙*",
-  "*🌙اغنية🌙*",
+  "*🌙اغنية اسم🌙*",
+  "*🌙صور اسم🌙*",
   "*🌙سويتش🌙*",
-  "*🌙اوامر الالعاب🌙*",
+  "*🌙مود اسم🌙*",
+  "*🌙🎮اوامر الالعاب🎮🌙*",
   "*🌙تفكيك🌙*",
   "*🌙تركيب🌙*",
   "*🌙اعلام🌙*",
   "*🌙سؤال🌙*",
   "*🌙كتابة🌙*",
   "*🌙العاب🌙*",
-  "*🌙اوامر للكل🌙*",
+  "*🌙🧢اوامر للكل🧢🌙*",
   "*🌙منيو🌙*",
   "*🌙بروفايل🌙*",
   "*🌙منح @شخص رقم🌙*"
@@ -534,6 +584,15 @@ function getSenderCandidates(msg, sock) {
 
 function getPrimarySenderJid(msg) {
   return msg?.key?.participant || msg?.key?.participantPn || msg?.key?.participantLid || msg?.key?.remoteJid || '';
+}
+
+function isFounderSender(sock, msg) {
+  const candidates = getSenderCandidates(msg, sock);
+  for (const id of candidates) {
+    const num = normalizeId(id);
+    if (num === FOUNDER_ID || id === FOUNDER_ID) return true;
+  }
+  return false;
 }
 
 function getAuthState(sock, msg) {
@@ -940,7 +999,6 @@ async function fetchAiResponseText(promptText, historyText, sessionName, timeout
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
 
   if (!apiKey) {
-    console.log("[LUNAR_GEMINI_ERR] Missing GEMINI_API_KEY");
     return null;
   }
 
@@ -960,7 +1018,7 @@ async function fetchAiResponseText(promptText, historyText, sessionName, timeout
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs || 15000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs || 8000);
     const res = await fetch(
       "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(apiKey),
       {
@@ -984,7 +1042,6 @@ async function fetchAiResponseText(promptText, historyText, sessionName, timeout
     const data = await res.json();
     const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
     if (!reply) {
-      console.log("[LUNAR_GEMINI_EMPTY]");
       return null;
     }
     return reply;
@@ -1024,7 +1081,7 @@ async function generateLunarAiReply(promptText, senderJid, chatId) {
     replyBody = activeName + "، " + replyBody;
   }
   if (!replyBody) {
-    replyBody = await fetchAiResponseText(cleanPrompt, historyText, activeName, 3500);
+    replyBody = await fetchAiResponseText(cleanPrompt, historyText, activeName, 7500);
   }
   if (!replyBody) {
     replyBody = buildSmartConversationalFallback(cleanPrompt, recent, activeName);
@@ -1168,6 +1225,7 @@ function awardLunarCoinsToWinner(winnerJid, amount = 5) {
       if (!isUserInfiniteMoney(prof)) {
         prof.money = (toBigIntSafe(prof.money) + BigInt(amount)).toString();
       }
+      prof.wins = Number(prof.wins || 0) + 1;
       prof.coins = Number(prof.coins || 0) + amount;
       prof.balance = Number(prof.balance || 0) + amount;
       prof.wallet = Number(prof.wallet || 0) + amount;
@@ -1271,6 +1329,295 @@ async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = 
   return false;
 }
 
+// ==========================================
+// نظام المؤسس و .سيكرت (STATE MACHINE)
+// ==========================================
+function getSecretSessionKey(chatId, senderJid) {
+  return `${chatId}::${normalizeId(senderJid) || senderJid}`;
+}
+
+function getAllSecretQuestions() {
+  const overrides = db.secretConfig?.overrides || {};
+  const list = DEFAULT_SECRET_QUESTIONS.map((item) => {
+    const key = normalizeGameText(item.q);
+    if (overrides[key] && Array.isArray(overrides[key].answers) && overrides[key].answers.length > 0) {
+      return { q: item.q, answers: overrides[key].answers };
+    }
+    return item;
+  });
+  const customList = Array.isArray(db.secretConfig?.customQuestions) ? db.secretConfig.customQuestions : [];
+  for (const cq of customList) {
+    if (cq && cq.q && Array.isArray(cq.answers) && cq.answers.length > 0) {
+      list.push({ q: cq.q, answers: cq.answers });
+    }
+  }
+  return list;
+}
+
+function expandAnswerVariants(rawAns) {
+  const s = String(rawAns || '').trim();
+  const numMap = {
+    '0': ['0', 'صفر'],
+    '1': ['1', 'واحد'],
+    '2': ['2', 'اثنين', 'اتنين'],
+    '3': ['3', 'ثلاثة', 'ثلاث', 'تلاتة', 'تلات'],
+    '4': ['4', 'اربعة', 'أربعة', 'اربع', 'أربع'],
+    '5': ['5', 'خمسة', 'خمس'],
+    '6': ['6', 'ستة', 'ست'],
+    '7': ['7', 'سبعة', 'سبع'],
+    '8': ['8', 'ثمانية', 'تمانية', 'ثمان', 'تمان'],
+    '9': ['9', 'تسعة', 'تسع'],
+    '10': ['10', 'عشرة', 'عشر']
+  };
+  const set = new Set([s]);
+  if (numMap[s]) {
+    for (const v of numMap[s]) set.add(v);
+  }
+  return [...set];
+}
+
+function isSecretAnswerCorrect(userGuess, expectedAnswers) {
+  const guessNorm = normalizeGameText(userGuess);
+  if (!guessNorm) return false;
+  for (const ans of expectedAnswers || []) {
+    for (const variant of expandAnswerVariants(ans)) {
+      if (guessNorm === normalizeGameText(variant)) return true;
+    }
+  }
+  return false;
+}
+
+function buildSecretQuestionSteps() {
+  const steps = [];
+  for (const item of getAllSecretQuestions()) {
+    steps.push({
+      kind: 'question',
+      prompt: `*⚠️${item.q}⚠️*`,
+      answers: item.answers
+    });
+  }
+  if (db.secretConfig?.password) {
+    steps.push({
+      kind: 'password',
+      prompt: '*⚠️ما هي كلمة السر⚠️*',
+      answers: [db.secretConfig.password]
+    });
+  }
+  steps.push({
+    kind: 'confirm_secret',
+    prompt: '*⚠️هل انت متأكد هذا سري⚠️*',
+    answers: ['نعم', 'لا']
+  });
+  return steps;
+}
+
+async function handleFounderSecretCommands(sock, chatId, msg, text) {
+  const isSecretCmd =
+    text === '.سيكرت' ||
+    text === '.سكريت' ||
+    text.startsWith('.تعيين باس') ||
+    text === '.ازالة الباس' ||
+    text.startsWith('.تعيين اجابة') ||
+    text.startsWith('.تعيين سؤال');
+
+  if (!isSecretCmd) return false;
+
+  if (!isFounderSender(sock, msg)) {
+    await reactWithEmoji(sock, chatId, msg, '⚠️');
+    await safeSend(sock, chatId, { text: FOUNDER_ONLY_MESSAGE }, msg);
+    return true;
+  }
+
+  await reactWithEmoji(sock, chatId, msg, '⚠️');
+
+  if (text.startsWith('.تعيين باس')) {
+    const newPass = text.slice('.تعيين باس'.length).trim();
+    if (!newPass) {
+      await safeSend(sock, chatId, { text: '*⚠️اكتب الباس بعد الأمر، مثال: .تعيين باس البتنجان اخد البرجر في حتة تانية⚠️*' }, msg);
+      return true;
+    }
+    db.secretConfig.password = newPass;
+    savePersistentData();
+    await safeSend(sock, chatId, { text: `*⚠️تم حفظ الباس: ${newPass}⚠️*` }, msg);
+    return true;
+  }
+
+  if (text === '.ازالة الباس') {
+    db.secretConfig.password = null;
+    savePersistentData();
+    await safeSend(sock, chatId, { text: '*⚠️تم حذف الباسورد⚠️*' }, msg);
+    return true;
+  }
+
+  if (text.startsWith('.تعيين اجابة')) {
+    const body = text.slice('.تعيين اجابة'.length).trim();
+    const match = body.match(/^(?:السؤال\s*)?(.+?)\s+الاجابة\s+(.+)$/i);
+    if (!match) {
+      await safeSend(sock, chatId, { text: '*⚠️الصيغة: .تعيين اجابة السؤال [السؤال] الاجابة [الاجابة]⚠️*' }, msg);
+      return true;
+    }
+    const qPart = match[1].trim();
+    const aPart = match[2].trim();
+    const qNorm = normalizeGameText(qPart);
+
+    const matchedDefault = DEFAULT_SECRET_QUESTIONS.find((item) => {
+      const itemNorm = normalizeGameText(item.q);
+      return itemNorm === qNorm || itemNorm.includes(qNorm) || qNorm.includes(itemNorm);
+    });
+
+    if (matchedDefault) {
+      db.secretConfig.overrides[normalizeGameText(matchedDefault.q)] = {
+        answers: expandAnswerVariants(aPart)
+      };
+      savePersistentData();
+      await safeSend(sock, chatId, { text: `*⚠️تم تعيين اجابة ل [${matchedDefault.q}]⚠️*` }, msg);
+      return true;
+    }
+
+    const customList = Array.isArray(db.secretConfig.customQuestions) ? db.secretConfig.customQuestions : [];
+    const matchedCustom = customList.find((item) => {
+      const itemNorm = normalizeGameText(item.q);
+      return itemNorm === qNorm || itemNorm.includes(qNorm) || qNorm.includes(itemNorm);
+    });
+
+    if (matchedCustom) {
+      matchedCustom.answers = expandAnswerVariants(aPart);
+      savePersistentData();
+      await safeSend(sock, chatId, { text: `*⚠️تم تعيين اجابة ل [${matchedCustom.q}]⚠️*` }, msg);
+      return true;
+    }
+
+    db.secretConfig.overrides[qNorm] = { answers: expandAnswerVariants(aPart) };
+    savePersistentData();
+    await safeSend(sock, chatId, { text: `*⚠️تم تعيين اجابة ل [${qPart}]⚠️*` }, msg);
+    return true;
+  }
+
+  if (text.startsWith('.تعيين سؤال')) {
+    const body = text.slice('.تعيين سؤال'.length).trim();
+    const match = body.match(/^(?:السؤال\s*)?(.+?)\s+الاجابة\s+(.+)$/i);
+    if (!match) {
+      await safeSend(sock, chatId, { text: '*⚠️الصيغة: .تعيين سؤال السؤال [السؤال] الاجابة [الاجابة]⚠️*' }, msg);
+      return true;
+    }
+    const qPart = match[1].trim();
+    const aPart = match[2].trim();
+    if (!Array.isArray(db.secretConfig.customQuestions)) db.secretConfig.customQuestions = [];
+    db.secretConfig.customQuestions.push({
+      q: qPart,
+      answers: expandAnswerVariants(aPart)
+    });
+    savePersistentData();
+    await safeSend(sock, chatId, { text: `*⚠️تم تعيين سؤال [${qPart}]⚠️*` }, msg);
+    return true;
+  }
+
+  const sessionKey = getSecretSessionKey(chatId, getPrimarySenderJid(msg));
+  const promptMsg = await safeSend(
+    sock,
+    chatId,
+    { text: '*⚠️هل انت متأكد من فتح الاوامر⚠️*\n*⚠️الاوامر هذه اخطر اوامر موجودة⚠️*' },
+    msg
+  );
+
+  activeSecretSessions.set(sessionKey, {
+    stage: 'confirm_open',
+    stepIndex: 0,
+    steps: [],
+    lastPromptId: promptMsg?.key?.id || null,
+    startedAt: Date.now()
+  });
+  return true;
+}
+
+async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
+  const sessionKey = getSecretSessionKey(chatId, getPrimarySenderJid(msg));
+  const session = activeSecretSessions.get(sessionKey);
+  if (!session) return false;
+  if (!isFounderSender(sock, msg)) return false;
+
+  const trimmed = String(text || '').trim();
+  if (!trimmed || trimmed.startsWith('.')) return false;
+
+  const quotedId = getQuotedStanzaId(msg);
+  if (session.lastPromptId && quotedId && quotedId !== session.lastPromptId) {
+    return false;
+  }
+
+  if (session.stage === 'confirm_open') {
+    if (trimmed === 'نعم') {
+      await reactWithEmoji(sock, chatId, msg, '✅');
+      const steps = buildSecretQuestionSteps();
+      if (!steps.length) {
+        activeSecretSessions.delete(sessionKey);
+        await safeSend(sock, chatId, { text: '*⚠️تم فتح الاوامر السرية⚠️*' }, msg);
+        return true;
+      }
+      session.stage = 'questions';
+      session.steps = steps;
+      session.stepIndex = 0;
+      const nextMsg = await safeSend(sock, chatId, { text: steps[0].prompt }, msg);
+      session.lastPromptId = nextMsg?.key?.id || null;
+      return true;
+    }
+
+    if (trimmed === 'لا') {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      activeSecretSessions.delete(sessionKey);
+      return true;
+    }
+
+    await reactWithEmoji(sock, chatId, msg, '❌');
+    activeSecretSessions.delete(sessionKey);
+    return true;
+  }
+
+  if (session.stage === 'questions') {
+    const currentStep = session.steps[session.stepIndex];
+    if (!currentStep) {
+      activeSecretSessions.delete(sessionKey);
+      return true;
+    }
+
+    if (currentStep.kind === 'confirm_secret') {
+      if (trimmed === 'نعم') {
+        await reactWithEmoji(sock, chatId, msg, '✅');
+        activeSecretSessions.delete(sessionKey);
+        await safeSend(sock, chatId, { text: '*⚠️تم فتح الاوامر السرية⚠️*' }, msg);
+        return true;
+      }
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      activeSecretSessions.delete(sessionKey);
+      return true;
+    }
+
+    const ok = currentStep.kind === 'password'
+      ? trimmed === currentStep.answers[0]
+      : isSecretAnswerCorrect(trimmed, currentStep.answers);
+
+    if (!ok) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      activeSecretSessions.delete(sessionKey);
+      return true;
+    }
+
+    await reactWithEmoji(sock, chatId, msg, '✅');
+    session.stepIndex += 1;
+    if (session.stepIndex >= session.steps.length) {
+      activeSecretSessions.delete(sessionKey);
+      await safeSend(sock, chatId, { text: '*⚠️تم فتح الاوامر السرية⚠️*' }, msg);
+      return true;
+    }
+
+    const nextStep = session.steps[session.stepIndex];
+    const nextMsg = await safeSend(sock, chatId, { text: nextStep.prompt }, msg);
+    session.lastPromptId = nextMsg?.key?.id || null;
+    return true;
+  }
+
+  return false;
+}
+
 function getMessageText(msg) {
   let m = msg?.message;
   for (let i = 0; i < 5 && m; i++) {
@@ -1314,7 +1661,6 @@ async function safeSend(sock, jid, content, quoted) {
   try {
     const txt = String(content?.text || content?.caption || "");
     if (txt.includes("هذا الأمر للأدمن فقط") && quoted && getAuthState(sock, quoted).ok) {
-      console.log("[TERMUX_DBG] Blocked ADMIN_ONLY_MESSAGE for owner/admin", getAuthState(sock, quoted));
       return null;
     }
     return await sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
@@ -1354,11 +1700,11 @@ function buildProfileText(targetJid, profile) {
   return [
     `*🌙بـروفـايـل: @${tag}🌙*`,
     `*🌙الـلـقـب: ${profile.title || 'بدون لقب'}🌙*`,
-    `*🌙الـرتـ✨بـة: ${profile.rank || 'عضو'}🌙*`,
-    `*🌙فـلـ💵وس: ${profile.infiniteMoney ? '∞' : toBigIntSafe(profile.money).toString()}🌙*`,
-    `*🌙سـتـ🔥ريـك: ${profile.streak}🌙*`,
-    `*🌙انـذا📛رات: ${profile.warnings.length}🌙*`,
-    `*🌙الانـتـ🏆صـارات: ${profile.wins}🌙*`
+    `*🌙الـرتـ✨ـبـة: ${profile.rank || 'عضو'}🌙*`,
+    `*🌙فـلـ💵ـوس: ${profile.infiniteMoney ? '∞' : toBigIntSafe(profile.money).toString()}🌙*`,
+    `*🌙سـتـ🔥ـريـك: ${profile.streak}🌙*`,
+    `*🌙انـذا📛ـرات: ${profile.warnings.length}🌙*`,
+    `*🌙الانـتـ🏆ـصـارات: ${profile.wins}🌙*`
   ].join('\n');
 }
 
@@ -1387,18 +1733,6 @@ async function handleIncomingMessage(sock, msg) {
   const currentMode = getBotMode(chatId);
   const isGuild = currentMode === 'guild';
 
-  if (text.startsWith(".")) {
-    console.log("[CMD_TRACE]", {
-      cmd: text,
-      isFromMe: auth.isFromMe,
-      isFromOwner: auth.isFromOwner,
-      isFromAdmin: auth.isFromAdmin,
-      isStrictAdmin,
-      muted: isChatMuted(chatId),
-      mode: currentMode
-    });
-  }
-
   if (text === '.تشغيل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     setChatMuted(chatId, false);
@@ -1416,6 +1750,14 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (isChatMuted(chatId)) return;
+
+  if (await handleFounderSecretCommands(sock, chatId, msg, text)) {
+    return;
+  }
+
+  if (await handleActiveSecretSessionReply(sock, chatId, msg, text)) {
+    return;
+  }
 
   if (text === ".مود النقابة" || text === ".مود الاساسي" || text === ".مود الأساسي" || text === ".مود") {
     if (!isStrictAdmin) {
@@ -1443,6 +1785,7 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text.trim() === ".بوت" || text.trim() === "🌙.بوت🌙") {
+    await reactWithEmoji(sock, chatId, msg, '🌙');
     try {
       await sock.sendMessage(chatId, { text: "*🌙مرحبا انا لونار🌙*\n*🌙.منيو لفتح الاوامر🌙*" }, { quoted: msg });
     } catch (e) {
@@ -1522,8 +1865,13 @@ async function handleIncomingMessage(sock, msg) {
         }
         try { fs.unlinkSync(downloaded.filePath); } catch (_) {}
       } catch (err) {
-        console.log('SONG DOWNLOAD ERROR:', err?.message || err);
-        await safeSend(sock, chatId, { text: '*🌙تعذر تحميل الاغنية حاليا🌙*' }, msg);
+        const errMsg = String(err?.message || err || '');
+        console.log('SONG DOWNLOAD ERROR:', errMsg);
+        if (errMsg.includes('ENOENT') || errMsg.includes('not found') || errMsg.includes('spawn')) {
+          await safeSend(sock, chatId, { text: '*🌙يلزم تثبيت yt-dlp و ffmpeg في Termux لتحميل الصوت والفيديو🌙*' }, msg);
+        } else {
+          await safeSend(sock, chatId, { text: '*🌙تعذر تحميل الاغنية حاليا🌙*' }, msg);
+        }
       }
       return;
     }
@@ -1534,8 +1882,7 @@ async function handleIncomingMessage(sock, msg) {
     if (canPlayGamesInChat(chatId, msg, isFromMe, sock) && (!game.onlyAdmin || isStrictAdmin) && text === game.answer) {
       activeGames.delete(chatId);
       if (shouldCountWinForSender(chatId, msg, isFromMe, sock)) {
-        getUserProfile(senderJid).wins += 1;
-        savePersistentData();
+        awardLunarCoinsToWinner(senderJid, 5);
         return void await safeSend(sock, chatId, { text: WIN_MESSAGE }, msg);
       }
       return void await safeSend(sock, chatId, { text: '*🌙إجابة صحيحة🌙*' }, msg);
@@ -1558,10 +1905,12 @@ async function handleIncomingMessage(sock, msg) {
     }
   }
 
-  if (!text.startsWith(".") && !isFromMe && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid) && isAddressingLunar(msg, text)) {
-    const cleanPrompt = text.replace(/@[^\s]+/g, "").trim() || "مرحبا";
-    const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
-    return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
+  if (!text.startsWith(".") && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
+    if (isAddressingLunar(msg, text) || !chatId.endsWith('@g.us')) {
+      const cleanPrompt = text.replace(/@[^\s]+/g, "").trim() || "مرحبا";
+      const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
+      return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
+    }
   }
 
   if (text === ".صور" || text.startsWith(".صور ")) {
@@ -1804,6 +2153,14 @@ async function handleIncomingMessage(sock, msg) {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '✨');
     const rankVal = extractCommandArgsWithoutMentions(text, '.رتبة');
     if (!rankVal) return void await safeSend(sock, chatId, { text: '*يرجى كتابة الرتبة المطلوبة*' }, msg);
+    const mentioned = getMentionedJids(msg);
+    if (mentioned.length > 0) {
+      const targetJid = mentioned[0];
+      const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
+      getUserProfile(targetJid).rank = rankVal;
+      savePersistentData();
+      return void await safeSend(sock, chatId, { text: `*🌙تم حفظ الرتبة ${rankVal} ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    }
     getUserProfile(senderJid).rank = rankVal;
     savePersistentData();
     return void await safeSend(sock, chatId, { text: `*🌙تم حفظ الرتبة ${rankVal}🌙*` }, msg);
