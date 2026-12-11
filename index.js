@@ -102,6 +102,30 @@ function getValidMediaBuffer(filePath, minBytes = 1024) {
   }
 }
 
+function getStrictMoonBuffer() {
+  const candidates = [
+    path.join(BASE_DIR, 'moon.jpg'),
+    path.join(BASE_DIR, 'media', 'moon.jpg')
+  ];
+  for (const p of candidates) {
+    const buf = getValidMediaBuffer(p, 1024);
+    if (buf) return buf;
+  }
+  return null;
+}
+
+function getStrictTestVideoBuffer() {
+  const candidates = [
+    path.join(BASE_DIR, 'test_circle.mp4'),
+    path.join(BASE_DIR, 'media', 'test_circle.mp4')
+  ];
+  for (const p of candidates) {
+    const buf = getValidMediaBuffer(p, 5120);
+    if (buf) return buf;
+  }
+  return null;
+}
+
 const MOON_IMG_PATH = resolveMediaFile('moon.jpg');
 const TEST_VIDEO_PATH = resolveMediaFile('test_circle.mp4');
 
@@ -1412,6 +1436,7 @@ async function handleIncomingMessage(sock, msg) {
         text: '*🌙تم التبديل لمود الاساسي🌙*\n*🌙.اوامر لمعرفة الاوامر🌙*'
       }, msg);
     }
+    await reactWithEmoji(sock, chatId, msg, getBotMode(chatId) === 'basic' ? '🌚' : '🌙');
     return void await safeSend(sock, chatId, {
       text: '*🌙اكتب .مود اسم مثلا: .مود الاساسي🌙*\n*🌙المودات: الاساسي/النقابة🌙*'
     }, msg);
@@ -1433,16 +1458,16 @@ async function handleIncomingMessage(sock, msg) {
     if (text === ".تست") {
       if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
       await reactWithEmoji(sock, chatId, msg, '🌙');
-      const vidBuf = getValidMediaBuffer(TEST_VIDEO_PATH, 5120);
+      const vidBuf = getStrictTestVideoBuffer();
       if (vidBuf) {
         return void await safeSend(sock, chatId, { video: vidBuf, ptv: true }, msg);
       }
-      return void await safeSend(sock, chatId, { text: '*🌙البوت شغال في مود الاساسي🌙*' }, msg);
+      return void await safeSend(sock, chatId, { text: '*🌙ملف test_circle.mp4 غير موجود أو تالف🌙*' }, msg);
     }
     if (text === ".اوامر") {
       if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
       await reactWithEmoji(sock, chatId, msg, '📜');
-      const imgBuf = getValidMediaBuffer(MOON_IMG_PATH, 1024);
+      const imgBuf = getStrictMoonBuffer();
       if (imgBuf) {
         return void await safeSend(sock, chatId, { image: imgBuf, caption: BASIC_MODE_MENU }, msg);
       }
@@ -1546,7 +1571,7 @@ async function handleIncomingMessage(sock, msg) {
 
   if (text === ".منيو" || (currentMode !== 'basic' && (text === ".اوامر" || text === ".أوامر"))) {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📜');
-    const imgBuf = getValidMediaBuffer(MOON_IMG_PATH, 1024);
+    const imgBuf = getStrictMoonBuffer();
     if (imgBuf) {
       return void await safeSend(sock, chatId, { image: imgBuf, caption: NEW_LUNAR_MENU }, msg);
     }
