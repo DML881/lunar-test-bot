@@ -1442,7 +1442,7 @@ async function handleIncomingMessage(sock, msg) {
     await setGroupAnnouncementMode(sock, chatId, false);
     return void await safeSend(sock, chatId, { text: '*🌙تم فتح الشات للكل🌙*' }, msg);
   }
-  if (isChatMuted(chatId) && !isStrictAdmin) return;
+  if (isChatMuted(chatId) && text !== '.تشغيل') return;
 
   const quotedId = getQuotedStanzaId(msg);
   if (quotedId && (text === '1' || text === '2')) {
