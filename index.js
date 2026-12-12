@@ -1550,7 +1550,7 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
       const steps = buildSecretQuestionSteps();
       if (!steps.length) {
         activeSecretSessions.delete(sessionKey);
-        await safeSend(sock, chatId, { text: '*⚠️تم فتح الاوامر السرية⚠️*' }, msg);
+        await safeSend(sock, chatId, { text: '*🤍🌹𝑺𝒐𝒖𝒏𝒅 𝑺𝒕𝒊𝒄𝒌𝒆𝒓𝒔 𝑭𝒐𝒓 𝑴𝒊𝒌𝒂𝒔𝒂🌹🤍*' }, msg);
         return true;
       }
       session.stage = 'questions';
