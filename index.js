@@ -1550,7 +1550,7 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
       const steps = buildSecretQuestionSteps();
       if (!steps.length) {
         activeSecretSessions.delete(sessionKey);
-        await safeSend(sock, chatId, { text: '*🤍🌹𝑺𝒐𝒖𝒏𝒅 𝑺𝒕𝒊𝒄𝒌𝒆𝒓𝒔 𝑭𝒐𝒓 𝑴𝒊𝒌𝒂𝒔𝒂🌹🤍*' }, msg);
+        await safeSend(sock, chatId, { text: '*🌙 𝓛𝓤𝓝𝓐𝓡 🌙*' }, msg);
         return true;
       }
       session.stage = 'questions';
@@ -1583,7 +1583,7 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
       if (trimmed === 'نعم') {
         await reactWithEmoji(sock, chatId, msg, '✅');
         activeSecretSessions.delete(sessionKey);
-        await safeSend(sock, chatId, { text: '*⚠️تم فتح الاوامر السرية⚠️*' }, msg);
+        await safeSend(sock, chatId, { text: '*🌙 𝓛𝓤𝓝𝓐𝓡 🌙*' }, msg);
         return true;
       }
       await reactWithEmoji(sock, chatId, msg, '❌');
@@ -1605,7 +1605,7 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
     session.stepIndex += 1;
     if (session.stepIndex >= session.steps.length) {
       activeSecretSessions.delete(sessionKey);
-      await safeSend(sock, chatId, { text: '*⚠️تم فتح الاوامر السرية⚠️*' }, msg);
+      await safeSend(sock, chatId, { text: '*🌙 𝓛𝓤𝓝𝓐𝓡 🌙*' }, msg);
       return true;
     }
 
