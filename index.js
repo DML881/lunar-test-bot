@@ -28,19 +28,6 @@ console.log = (...args) => {
 };
 
 try { if (typeof process.loadEnvFile === "function") process.loadEnvFile(".env"); } catch (_) {}
-function hasAnyMention(msg, text) {
-  try {
-    const m = typeof getMentionedJids === "function" ? getMentionedJids(msg) : [];
-    if (Array.isArray(m) && m.length > 0) return true;
-  } catch (_) {}
-  return String(text || "").includes("@");
-}
-
-function isAddressingLunar(msg, text) {
-  if (hasAnyMention(msg, text)) return true;
-  const t = String(text || "").trim();
-  return /(?:^|\s)(?:يا\s*)?(?:لونار|lunar)(?:\s|$|[،.!?؟])/i.test(t);
-}
 
 const {
   default: makeWASocket,
@@ -56,18 +43,25 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
+// =====================================================
+// =               اعدادات الصلاحيات والملفات          =
+// =====================================================
 const FOUNDER_ID = '201002707721';
 
-const OWNER_IDS = new Set([
+const STRICT_ADMIN_NUMBERS = new Set([
   '201002707721',
-  '261761747910732'
+  '201063533764',
+  '201126599973'
+]);
+
+const OWNER_IDS = new Set([
+  '201002707721'
 ]);
 
 const ADMIN_NUMBERS = new Set([
   '201002707721',
   '201063533764',
-  '201126599973',
-  '261761747910732'
+  '201126599973'
 ]);
 
 const KICK_EXEMPT_NUMBERS = new Set([
@@ -248,10 +242,9 @@ function normalizeId(jid) {
 
 function getUserKey(jid) {
   const rawNum = normalizeId(jid);
-  if (rawNum === '261761747910732' || rawNum === '201002707721') return PRIMARY_OWNER_KEY;
+  if (rawNum === FOUNDER_ID) return PRIMARY_OWNER_KEY;
   if (rawNum === '201063533764') return '201063533764';
   if (rawNum === '201126599973') return '201126599973';
-  if (knownAdminIds.has(jid) || (rawNum && knownAdminIds.has(rawNum))) return PRIMARY_OWNER_KEY;
   if (rawNum) return rawNum;
   return String(jid || '').trim();
 }
@@ -305,15 +298,16 @@ function loadPersistentData() {
   const rawUsers = source.users && typeof source.users === 'object' ? source.users : {};
   const backupUsers = backup?.users && typeof backup.users === 'object' ? backup.users : {};
   for (const [k, v] of Object.entries({ ...backupUsers, ...rawUsers })) {
-    const canonicalKey = k === '261761747910732' || k === '201002707721' ? PRIMARY_OWNER_KEY : k;
-    if (!mergedUsers[canonicalKey]) {
-      mergedUsers[canonicalKey] = {
+    const cleanK = String(k || '').trim();
+    if (!cleanK) continue;
+    if (!mergedUsers[cleanK]) {
+      mergedUsers[cleanK] = {
         title: null, rank: null, money: '0', infiniteMoney: false,
         streak: 0, dailyMsgs: 0, streakWindowStart: Date.now(),
         warnings: [], wins: 0, avatarPath: null
       };
     }
-    mergeUserEntry(mergedUsers[canonicalKey], v);
+    mergeUserEntry(mergedUsers[cleanK], v);
   }
   const sec = source.secretConfig && typeof source.secretConfig === 'object' ? source.secretConfig : {};
   return {
@@ -391,6 +385,29 @@ function getUserProfile(jid) {
     savePersistentData();
   }
   return u;
+}
+
+function findUserByTitle(titleQuery) {
+  const qNorm = normalizeGameText(titleQuery);
+  if (!qNorm || !db.users || typeof db.users !== 'object') return null;
+
+  for (const [key, prof] of Object.entries(db.users)) {
+    if (!prof || !prof.title) continue;
+    if (normalizeGameText(prof.title) === qNorm) {
+      const jid = String(key).includes('@') ? key : `${normalizeId(key) || key}@s.whatsapp.net`;
+      return { jid, key, profile: prof };
+    }
+  }
+
+  for (const [key, prof] of Object.entries(db.users)) {
+    if (!prof || !prof.title) continue;
+    if (normalizeGameText(prof.title).includes(qNorm)) {
+      const jid = String(key).includes('@') ? key : `${normalizeId(key) || key}@s.whatsapp.net`;
+      return { jid, key, profile: prof };
+    }
+  }
+
+  return null;
 }
 
 const WIN_MESSAGE = '*🌙مبروك لقد فزت🌙*';
@@ -576,9 +593,7 @@ function getSenderCandidates(msg, sock) {
     msg?.key?.participantPn,
     msg?.key?.participantLid,
     msg?.key?.remoteJid,
-    msg?.key?.remoteJidAlt,
-    sock?.user?.id,
-    sock?.user?.lid
+    msg?.key?.remoteJidAlt
   ].filter(Boolean))];
 }
 
@@ -587,6 +602,7 @@ function getPrimarySenderJid(msg) {
 }
 
 function isFounderSender(sock, msg) {
+  if (msg?.key?.fromMe) return true;
   const candidates = getSenderCandidates(msg, sock);
   for (const id of candidates) {
     const num = normalizeId(id);
@@ -604,8 +620,8 @@ function getAuthState(sock, msg) {
   for (const id of candidates) {
     const num = normalizeId(id);
     if (!num) continue;
-    if (OWNER_IDS.has(num) || OWNER_IDS.has(id)) isFromOwner = true;
-    if (ADMIN_NUMBERS.has(num) || ADMIN_NUMBERS.has(id) || knownAdminIds.has(num) || knownAdminIds.has(id)) {
+    if (num === FOUNDER_ID || OWNER_IDS.has(num)) isFromOwner = true;
+    if (STRICT_ADMIN_NUMBERS.has(num) || ADMIN_NUMBERS.has(num)) {
       isFromAdmin = true;
     }
   }
@@ -622,9 +638,10 @@ function registerAdminIfMatched(msg, sock) {
   const st = getAuthState(sock, msg);
   if (st.ok) {
     for (const jid of getSenderCandidates(msg, sock)) {
-      knownAdminIds.add(jid);
       const num = normalizeId(jid);
-      if (num) knownAdminIds.add(num);
+      if (num && STRICT_ADMIN_NUMBERS.has(num)) {
+        knownAdminIds.add(num);
+      }
     }
   }
 }
@@ -633,14 +650,13 @@ function isSenderInIdSet(msg, idSet, sock) {
   for (const jid of getSenderCandidates(msg, sock)) {
     const num = normalizeId(jid);
     if (idSet.has(jid) || (num && idSet.has(num))) return true;
-    if (num && [...idSet].some((entry) => normalizeId(entry) === num || entry === num)) return true;
   }
   return false;
 }
 
 function isPrimaryAdmin(msg, sock) {
   registerAdminIfMatched(msg, sock);
-  return getAuthState(sock, msg).ok || isSenderInIdSet(msg, knownAdminIds, sock);
+  return getAuthState(sock, msg).ok;
 }
 
 function unwrapMessage(m) {
@@ -688,7 +704,7 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
       for (const p of meta?.participants || []) {
         const pIds = [p?.id, p?.jid, p?.lid, p?.phoneNumber].filter(Boolean);
         const pNums = pIds.map(normalizeId).filter(Boolean);
-        if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => ADMIN_NUMBERS.has(pn) || OWNER_IDS.has(pn))) {
+        if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => STRICT_ADMIN_NUMBERS.has(pn))) {
           registerAdminIfMatched(msg, sock);
           return true;
         }
@@ -1289,49 +1305,9 @@ async function checkAndHandleGameWinner(sock, chatId, msg, senderJid, rawText, i
   return true;
 }
 
-async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = false) {
-  const isGuild = getBotMode(chatId) === 'guild';
-  if (text === ".العاب" || text === ".ألعاب") {
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '🎮');
-    await safeSend(sock, chatId, { text: NEW_LUNAR_GAMES_LIST }, msg);
-    return true;
-  }
-  if (text === ".شرح كتابة") {
-    await safeSend(sock, chatId, { text: "*🌙شرح كتابة: تظهر حكمة عشوائية واول واحد يكتبها يفوز🌙*" }, msg);
-    return true;
-  }
-  if (text === ".شرح سؤال") {
-    await safeSend(sock, chatId, { text: "*🌙شرح سؤال: تظهر فزورة عشوائية اول واحد يجيب الاجابة الفائز🌙*" }, msg);
-    return true;
-  }
-  if (text === ".كتابة") {
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '⌨️');
-    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) {
-      await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
-      return true;
-    }
-    const quote = LUNAR_QUOTES[Math.floor(Math.random() * LUNAR_QUOTES.length)];
-    activeMinigameRounds.set(chatId, { type: "typing", target: quote, startedAt: Date.now() });
-    await safeSend(sock, chatId, { text: "*🌙اكتب الجملة🌙*\n*🌙" + quote + "🌙*" }, msg);
-    return true;
-  }
-  if (text === ".سؤال") {
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '❓');
-    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) {
-      await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
-      return true;
-    }
-    const riddle = LUNAR_RIDDLES[Math.floor(Math.random() * LUNAR_RIDDLES.length)];
-    activeMinigameRounds.set(chatId, { type: "riddle", answers: riddle.a, displayAnswer: riddle.a[0], startedAt: Date.now() });
-    await safeSend(sock, chatId, { text: "*🌙ما هي الاجابة🌙*\n*🌙" + riddle.q + "🌙*" }, msg);
-    return true;
-  }
-  return false;
-}
-
-// ==========================================
-// نظام المؤسس و .سيكرت (STATE MACHINE)
-// ==========================================
+// =====================================================
+// =               اوامر المؤسس                          =
+// =====================================================
 function getSecretSessionKey(chatId, senderJid) {
   return `${chatId}::${normalizeId(senderJid) || senderJid}`;
 }
@@ -1430,6 +1406,9 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
 
   await reactWithEmoji(sock, chatId, msg, '⚠️');
 
+  // =====================================================
+  // =               امر تعيين باس                        =
+  // =====================================================
   if (text.startsWith('.تعيين باس')) {
     const newPass = text.slice('.تعيين باس'.length).trim();
     if (!newPass) {
@@ -1442,6 +1421,9 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
     return true;
   }
 
+  // =====================================================
+  // =               امر ازالة الباس                      =
+  // =====================================================
   if (text === '.ازالة الباس') {
     db.secretConfig.password = null;
     savePersistentData();
@@ -1449,6 +1431,9 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
     return true;
   }
 
+  // =====================================================
+  // =               امر تعيين اجابة                      =
+  // =====================================================
   if (text.startsWith('.تعيين اجابة')) {
     const body = text.slice('.تعيين اجابة'.length).trim();
     const match = body.match(/^(?:السؤال\s*)?(.+?)\s+الاجابة\s+(.+)$/i);
@@ -1493,6 +1478,9 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
     return true;
   }
 
+  // =====================================================
+  // =               امر تعيين سؤال                        =
+  // =====================================================
   if (text.startsWith('.تعيين سؤال')) {
     const body = text.slice('.تعيين سؤال'.length).trim();
     const match = body.match(/^(?:السؤال\s*)?(.+?)\s+الاجابة\s+(.+)$/i);
@@ -1512,6 +1500,9 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
     return true;
   }
 
+  // =====================================================
+  // =               امر سيكريت / سكريت                   =
+  // =====================================================
   const sessionKey = getSecretSessionKey(chatId, getPrimarySenderJid(msg));
   const promptMsg = await safeSend(
     sock,
@@ -1712,6 +1703,64 @@ function extractCommandArgsWithoutMentions(fullText, commandPrefix) {
   return fullText.slice(commandPrefix.length).replace(/@[0-9]+/g, '').trim();
 }
 
+// =====================================================
+// =               اوامر الالعاب                         =
+// =====================================================
+async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = false) {
+  const isGuild = getBotMode(chatId) === 'guild';
+
+  // =====================================================
+  // =               امر العاب                            =
+  // =====================================================
+  if (text === ".العاب" || text === ".ألعاب") {
+    if (isGuild) await reactWithEmoji(sock, chatId, msg, '🎮');
+    await safeSend(sock, chatId, { text: NEW_LUNAR_GAMES_LIST }, msg);
+    return true;
+  }
+  if (text === ".شرح كتابة") {
+    await safeSend(sock, chatId, { text: "*🌙شرح كتابة: تظهر حكمة عشوائية واول واحد يكتبها يفوز🌙*" }, msg);
+    return true;
+  }
+  if (text === ".شرح سؤال") {
+    await safeSend(sock, chatId, { text: "*🌙شرح سؤال: تظهر فزورة عشوائية اول واحد يجيب الاجابة الفائز🌙*" }, msg);
+    return true;
+  }
+
+  // =====================================================
+  // =               امر كتابة                          =
+  // =====================================================
+  if (text === ".كتابة") {
+    if (isGuild) await reactWithEmoji(sock, chatId, msg, '⌨️');
+    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) {
+      await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
+      return true;
+    }
+    const quote = LUNAR_QUOTES[Math.floor(Math.random() * LUNAR_QUOTES.length)];
+    activeMinigameRounds.set(chatId, { type: "typing", target: quote, startedAt: Date.now() });
+    await safeSend(sock, chatId, { text: "*🌙اكتب الجملة🌙*\n*🌙" + quote + "🌙*" }, msg);
+    return true;
+  }
+
+  // =====================================================
+  // =               امر سؤال                            =
+  // =====================================================
+  if (text === ".سؤال") {
+    if (isGuild) await reactWithEmoji(sock, chatId, msg, '❓');
+    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) {
+      await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
+      return true;
+    }
+    const riddle = LUNAR_RIDDLES[Math.floor(Math.random() * LUNAR_RIDDLES.length)];
+    activeMinigameRounds.set(chatId, { type: "riddle", answers: riddle.a, displayAnswer: riddle.a[0], startedAt: Date.now() });
+    await safeSend(sock, chatId, { text: "*🌙ما هي الاجابة🌙*\n*🌙" + riddle.q + "🌙*" }, msg);
+    return true;
+  }
+  return false;
+}
+
+// =====================================================
+// =               معالج الرسائل الرئيسي                 =
+// =====================================================
 async function handleIncomingMessage(sock, msg) {
   if (!msg || !msg.message || !msg.key?.id) return;
 
@@ -1733,6 +1782,13 @@ async function handleIncomingMessage(sock, msg) {
   const currentMode = getBotMode(chatId);
   const isGuild = currentMode === 'guild';
 
+  // =====================================================
+  // =               اوامر الادمن                          =
+  // =====================================================
+
+  // =====================================================
+  // =               امر تشغيل                            =
+  // =====================================================
   if (text === '.تشغيل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     setChatMuted(chatId, false);
@@ -1741,6 +1797,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: '*🌙تم تشغيل البوت🌙*' }, msg);
   }
 
+  // =====================================================
+  // =               امر ايقاف                            =
+  // =====================================================
   if (text === '.ايقاف') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     setChatMuted(chatId, true);
@@ -1759,6 +1818,9 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
+  // =====================================================
+  // =               امر مود                              =
+  // =====================================================
   if (text === ".مود النقابة" || text === ".مود الاساسي" || text === ".مود الأساسي" || text === ".مود") {
     if (!isStrictAdmin) {
       return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
@@ -1784,6 +1846,9 @@ async function handleIncomingMessage(sock, msg) {
     }, msg);
   }
 
+  // =====================================================
+  // =               امر بوت                              =
+  // =====================================================
   if (text.trim() === ".بوت" || text.trim() === "🌙.بوت🌙") {
     await reactWithEmoji(sock, chatId, msg, '🌙');
     try {
@@ -1798,6 +1863,9 @@ async function handleIncomingMessage(sock, msg) {
   if (text) console.log("[MSG]", { fromMe: isFromMe, chatId, mode: currentMode, text });
 
   if (currentMode === 'basic') {
+    // =====================================================
+    // =               امر تست                              =
+    // =====================================================
     if (text === ".تست") {
       if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
       await reactWithEmoji(sock, chatId, msg, '🌙');
@@ -1807,6 +1875,10 @@ async function handleIncomingMessage(sock, msg) {
       }
       return void await safeSend(sock, chatId, { text: '*🌙ملف test_circle.mp4 غير موجود أو تالف🌙*' }, msg);
     }
+
+    // =====================================================
+    // =               امر اوامر                             =
+    // =====================================================
     if (text === ".اوامر") {
       if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
       await reactWithEmoji(sock, chatId, msg, '📜');
@@ -1838,12 +1910,19 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: '*🌙تم قفل احتساب الفوز للأدمن🌙*' }, msg);
   }
 
+  // =====================================================
+  // =               امر قفل                              =
+  // =====================================================
   if (text === '.قفل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '🔒');
     await setGroupAnnouncementMode(sock, chatId, true);
     return void await safeSend(sock, chatId, { text: '*🌙تم قفل الشات للاعضاء🌙*' }, msg);
   }
+
+  // =====================================================
+  // =               امر فتح                              =
+  // =====================================================
   if (text === '.فتح') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '🔓');
@@ -1906,18 +1985,30 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (!text.startsWith(".") && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
-    if (isAddressingLunar(msg, text) || !chatId.endsWith('@g.us')) {
+    const t = String(text || "").trim();
+    const addressed = getMentionedJids(msg).length > 0 || String(text || "").includes("@") || /(?:^|\s)(?:يا\s*)?(?:لونار|lunar)(?:\s|$|[،.!?؟])/i.test(t);
+    if (addressed || !chatId.endsWith('@g.us')) {
       const cleanPrompt = text.replace(/@[^\s]+/g, "").trim() || "مرحبا";
       const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
       return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
     }
   }
 
+  // =====================================================
+  // =               اوامر للكل                             =
+  // =====================================================
+
+  // =====================================================
+  // =               امر صور                              =
+  // =====================================================
   if (text === ".صور" || text.startsWith(".صور ")) {
     const imgQuery = text.slice(4).trim();
     return void await handleLunarImagesCommand(sock, chatId, msg, imgQuery);
   }
 
+  // =====================================================
+  // =               امر منيو                              =
+  // =====================================================
   if (text === ".منيو" || (currentMode !== 'basic' && (text === ".اوامر" || text === ".أوامر"))) {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📜');
     const imgBuf = getStrictMoonBuffer();
@@ -1927,6 +2018,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: NEW_LUNAR_MENU }, msg);
   }
 
+  // =====================================================
+  // =               امر اغنية                            =
+  // =====================================================
   if (text === '.اغنية' || text.startsWith('.اغنية')) {
     if (currentMode === 'basic' || isGuild) await reactWithEmoji(sock, chatId, msg, '🎧');
     const query = text.slice('.اغنية').trim();
@@ -1963,6 +2057,9 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
+  // =====================================================
+  // =               امر سويتش                            =
+  // =====================================================
   if (text === ".سويتش" || text.startsWith(".سويتش ")) {
     const currentlyAi = Boolean(getActiveSwitchSession(chatId, senderJid)?.active);
 
@@ -1977,6 +2074,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: "_*🌙تم التبديل لمود Lunar-AI🌙*_" }, msg);
   }
 
+  // =====================================================
+  // =               امر منشن                             =
+  // =====================================================
   if (text === '.منشن') {
     if (!isStrictAdmin && !isAuthorizedMod(chatId, msg, sock)) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📋');
@@ -2001,6 +2101,9 @@ async function handleIncomingMessage(sock, msg) {
   if (text === '.شرح تركيب') return void await safeSend(sock, chatId, { text: '*🌙يرسل اسم شخصية انمي مفككة واول واحد يكربها لكلمة واحدة الفائز🌙*' }, msg);
   if (text === '.شرح اعلام') return void await safeSend(sock, chatId, { text: '*🌙يرسل علم عشوائي واول واحد يرسل اسمه صح يفوز🌙*' }, msg);
 
+  // =====================================================
+  // =               امر القاب                            =
+  // =====================================================
   if (text === '.القاب') {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📖');
     if (!chatId.endsWith('@g.us')) return;
@@ -2020,6 +2123,9 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
+  // =====================================================
+  // =               امر بروفايل                          =
+  // =====================================================
   if (text === '.بروفايل' || text.startsWith('.بروفايل ')) {
     const mentioned = getMentionedJids(msg);
     if (mentioned.length > 0) {
@@ -2046,9 +2152,12 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
+  // =====================================================
+  // =               امر منح                              =
+  // =====================================================
   if (text.startsWith('.منح')) {
     const mentioned = getMentionedJids(msg);
-    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
+    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*🌙يرجى منشن الشخص🌙*' }, msg);
     const rawAmount = extractCommandArgsWithoutMentions(text, '.منح');
     const senderProfile = getUserProfile(senderJid);
     const senderInfinite = isUserInfiniteMoney(senderProfile);
@@ -2078,6 +2187,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم منح ${amount.toString()} ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
 
+  // =====================================================
+  // =               امر فلوسي                            =
+  // =====================================================
   if (text.startsWith('.فلوسي')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '💵');
@@ -2095,6 +2207,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم حفظ ${amount.toString()} للأدمن🌙*` }, msg);
   }
 
+  // =====================================================
+  // =               امر خصمي                             =
+  // =====================================================
   if (text.startsWith('.خصمي')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '💸');
@@ -2109,31 +2224,109 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount.toString()} من الأدمن🌙*` }, msg);
   }
 
-  if (text.startsWith('.صورة')) {
+  // =====================================================
+  // =               امر صورة                            =
+  // =====================================================
+  if (text === '.صورة' || text.startsWith('.صورة ')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📷');
-    const quotedImg = getQuotedImageMessage(msg);
-    if (!quotedImg) return void await safeSend(sock, chatId, { text: '*🌙يرجى عمل ريبلاي على صورة🌙*' }, msg);
+
+    const rawArg = extractCommandArgsWithoutMentions(text, '.صورة');
     const mentioned = getMentionedJids(msg);
-    const targetJid = mentioned.length > 0 ? mentioned[0] : senderJid;
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-    const targetProfile = getUserProfile(targetJid);
-    try {
-      const stream = await downloadContentFromMessage(quotedImg, 'image');
-      const chunks = [];
-      for await (const chunk of stream) chunks.push(chunk);
-      const filePath = path.join(__dirname, 'avatars', `${normalizeId(targetJid) || 'user'}.jpg`);
-      fs.writeFileSync(filePath, Buffer.concat(chunks));
-      targetProfile.avatarPath = filePath;
-      savePersistentData();
-      if (isGuild) await reactWithEmoji(sock, chatId, msg, '🖼');
-      await safeSend(sock, chatId, { text: `*🌙تم حفظ الصورة ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-    } catch (err) {
-      console.log('SAVE AVATAR ERROR:', err?.message || err);
+    const quotedImg = getQuotedImageMessage(msg);
+
+    let targetJid = null;
+    let matchedTitle = null;
+
+    if (mentioned.length > 0) {
+      targetJid = mentioned[0];
+    } else if (rawArg) {
+      const foundByTitle = findUserByTitle(rawArg);
+      if (foundByTitle) {
+        targetJid = foundByTitle.jid;
+        matchedTitle = foundByTitle.profile.title;
+      } else {
+        const digits = normalizeDigits(rawArg);
+        if (digits.length >= 6) {
+          targetJid = `${digits}@s.whatsapp.net`;
+        }
+      }
     }
-    return;
+
+    if (quotedImg) {
+      const saveJid = targetJid || senderJid;
+      const saveTag = normalizeId(saveJid) || saveJid.split('@')[0];
+      const saveProfile = getUserProfile(saveJid);
+      try {
+        const stream = await downloadContentFromMessage(quotedImg, 'image');
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        const filePath = path.join(AVATARS_DIR, `${normalizeId(saveJid) || 'user'}.jpg`);
+        fs.writeFileSync(filePath, Buffer.concat(chunks));
+        saveProfile.avatarPath = filePath;
+        savePersistentData();
+        if (isGuild) await reactWithEmoji(sock, chatId, msg, '🖼');
+        const extraTitle = matchedTitle ? ` (${matchedTitle})` : '';
+        return void await safeSend(sock, chatId, { text: `*🌙تم حفظ الصورة ل @${saveTag}${extraTitle}🌙*`, mentions: [saveJid] }, msg);
+      } catch (err) {
+        console.log('SAVE AVATAR ERROR:', err?.message || err);
+        return void await safeSend(sock, chatId, { text: '*🌙تعذر حفظ الصورة حالياً🌙*' }, msg);
+      }
+    }
+
+    if (rawArg && !targetJid) {
+      return void await safeSend(sock, chatId, { text: `*🌙لم يتم العثور على شخص باللقب (${rawArg})🌙*` }, msg);
+    }
+
+    const viewJid = targetJid || senderJid;
+    const viewTag = normalizeId(viewJid) || viewJid.split('@')[0];
+    const viewProfile = getUserProfile(viewJid);
+    const captionLine = matchedTitle
+      ? `*🌙صورة اللقب: ${matchedTitle} (@${viewTag})🌙*`
+      : `*🌙صورة: @${viewTag}🌙*`;
+
+    if (viewProfile.avatarPath && fs.existsSync(viewProfile.avatarPath)) {
+      if (isGuild) await reactWithEmoji(sock, chatId, msg, '🖼');
+      return void await safeSend(sock, chatId, {
+        image: fs.readFileSync(viewProfile.avatarPath),
+        caption: captionLine,
+        mentions: [viewJid]
+      }, msg);
+    }
+
+    try {
+      const ppUrl = await sock.profilePictureUrl(viewJid, 'image');
+      if (ppUrl) {
+        const ppBuf = await downloadImageBuffer(ppUrl);
+        if (ppBuf) {
+          if (isGuild) await reactWithEmoji(sock, chatId, msg, '🖼');
+          return void await safeSend(sock, chatId, {
+            image: ppBuf,
+            caption: captionLine,
+            mentions: [viewJid]
+          }, msg);
+        }
+      }
+    } catch (_) {}
+
+    const moonBuf = getStrictMoonBuffer();
+    if (moonBuf) {
+      return void await safeSend(sock, chatId, {
+        image: moonBuf,
+        caption: `${captionLine}\n*🌙لا توجد صورة محفوظة لهذا الشخص🌙*`,
+        mentions: [viewJid]
+      }, msg);
+    }
+
+    return void await safeSend(sock, chatId, {
+      text: `${captionLine}\n*🌙لا توجد صورة محفوظة لهذا الشخص🌙*`,
+      mentions: [viewJid]
+    }, msg);
   }
 
+  // =====================================================
+  // =               امر لقب                              =
+  // =====================================================
   if (text.startsWith('.لقب')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📝');
@@ -2148,6 +2341,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم حفظ اللقب ${titleVal} ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
 
+  // =====================================================
+  // =               امر رتبة                              =
+  // =====================================================
   if (text.startsWith('.رتبة')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '✨');
@@ -2166,6 +2362,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم حفظ الرتبة ${rankVal}🌙*` }, msg);
   }
 
+  // =====================================================
+  // =               امر فلوس                             =
+  // =====================================================
   if (text.startsWith('.فلوس') && !text.startsWith('.فلوسي')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '💵');
@@ -2186,6 +2385,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم اعطاء ${amount.toString()} ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
 
+  // =====================================================
+  // =               امر خصم                              =
+  // =====================================================
   if (text.startsWith('.خصم') && !text.startsWith('.خصمي') && !text.startsWith('.خصم انذار')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '💸');
@@ -2204,6 +2406,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount.toString()} من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
 
+  // =====================================================
+  // =               امر انذار                            =
+  // =====================================================
   if (text.startsWith('.انذار')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '⚠️');
@@ -2216,6 +2421,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم اعطاء انذار ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
 
+  // =====================================================
+  // =               امر خصم انذار                        =
+  // =====================================================
   if (text.startsWith('.خصم انذار')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📛');
@@ -2228,6 +2436,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم خصم انذار من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
 
+  // =====================================================
+  // =               امر طرد                              =
+  // =====================================================
   if (text.startsWith('.طرد')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     const argsText = text.slice('.طرد').trim();
@@ -2238,7 +2449,7 @@ async function handleIncomingMessage(sock, msg) {
     }
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '🪦');
     const mentioned = getMentionedJids(msg);
-    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
+    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*🌙يرجى منشن شخص او الكل🌙*' }, msg);
     const targetJid = mentioned[0];
     const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
     await safeSend(sock, chatId, { text: `*🌙تم طرد @${targetTag}🌙*`, mentions: [targetJid] }, msg);
@@ -2246,6 +2457,9 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
+  // =====================================================
+  // =               امر حظر                              =
+  // =====================================================
   if (text === '.حظر' || text.startsWith('.حظر ')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     const mentioned = getMentionedJids(msg);
@@ -2260,6 +2474,10 @@ async function handleIncomingMessage(sock, msg) {
     setGamesBanned(chatId, true);
     return void await safeSend(sock, chatId, { text: '*🌙تم حظر الالعاب🌙*' }, msg);
   }
+
+  // =====================================================
+  // =               امر فك                               =
+  // =====================================================
   if (text === '.فك' || text.startsWith('.فك ')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '⛓️‍💥');
@@ -2274,6 +2492,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: '*🌙تم فتح الالعاب🌙*' }, msg);
   }
 
+  // =====================================================
+  // =               امر اشراف                            =
+  // =====================================================
   if (text.startsWith('.اشراف')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '👑');
@@ -2285,6 +2506,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم اشراف @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
 
+  // =====================================================
+  // =               امر تنزيل                            =
+  // =====================================================
   if (text.startsWith('.تنزيل')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '🧢');
@@ -2296,6 +2520,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم تنزيل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
 
+  // =====================================================
+  // =               امر تفكيك                            =
+  // =====================================================
   if (text === '.تفكيك') {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '✂️');
     if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
@@ -2304,6 +2531,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙فكك الكلمة🌙*\n*🌙${chosen}🌙*` }, msg);
   }
 
+  // =====================================================
+  // =               امر تركيب                            =
+  // =====================================================
   if (text === '.تركيب') {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📎');
     if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
@@ -2312,6 +2542,9 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙ركب الكلمة🌙*\n*🌙${formatSpaced(chosen)}🌙*` }, msg);
   }
 
+  // =====================================================
+  // =               امر اعلام                            =
+  // =====================================================
   if (text === '.اعلام') {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '🏳');
     if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
