@@ -79,6 +79,102 @@ const BACKUP_DATA_FILE = path.join(BASE_DIR, 'bot_data.backup.json');
 const AVATARS_DIR = path.join(BASE_DIR, 'avatars');
 const MEDIA_TEMP_DIR = path.join(BASE_DIR, 'temp_songs');
 
+// =====================================================
+// =               قائمة فيديوهات TstCMDLB              =
+// =====================================================
+const PRIMARY_VIDEO_NAMES = new Set(['ss.mp4', 'ss2.mp4', 'ss3.mp4']);
+
+const TST_VIDEO_NAMES = [
+  'AB.mp4',
+  'AK.mp4',
+  'AK2.mp4',
+  'AS.mp4',
+  'B1.mp4',
+  'B2.mp4',
+  'B3.mp4',
+  'BAKA.mp4',
+  'bllk.mp4',
+  'bllk2.mp4',
+  'bllk3.mp4',
+  'CNE.mp4',
+  'DM.mp4',
+  'DMC.mp4',
+  'DMDMS.mp4',
+  'DMK.mp4',
+  'dmslayer.mp4',
+  'DMTJ.mp4',
+  'Fairy.mp4',
+  'GF.mp4',
+  'GJ.mp4',
+  'GJ2.mp4',
+  'GJ9.mp4',
+  'gjjk.mp4',
+  'GJO.mp4',
+  'GK.mp4',
+  'GS.mp4',
+  'GS2.mp4',
+  'Hcats.mp4',
+  'HJ.mp4',
+  'JDAS.mp4',
+  'JG.mp4',
+  'JG2.mp4',
+  'JJ4.mp4',
+  'jjk.mp4',
+  'jjk2.mp4',
+  'jjk3.mp4',
+  'JP.mp4',
+  'KK.mp4',
+  'KLYN.mp4',
+  'LV.mp4',
+  'MG.mp4',
+  'MGE.mp4',
+  'ML.mp4',
+  'mn.mp4',
+  'NBE.mp4',
+  'NEW.mp4',
+  'NFGJ.mp4',
+  'NFGJ2.mp4',
+  'NN.mp4',
+  'OB.mp4',
+  'RT.mp4',
+  'SBMW.mp4',
+  'SE.mp4',
+  'SG.mp4',
+  'SK.mp4',
+  'SKJ.mp4',
+  'SKK.mp4',
+  'SKKK.mp4',
+  'SKKKK.mp4',
+  'SKKKKK.mp4',
+  'SMN.mp4',
+  'SN.mp4',
+  'Ss.mp4',
+  'Ss2.mp4',
+  'Ss3.mp4',
+  'Sukunaedit.mp4',
+  'Sukunaedit2.mp4',
+  'TJ.mp4',
+  'tokitoslayer.mp4',
+  'TYJJK.mp4',
+  'YA.mp4',
+  'YE.mp4',
+  'YOGJ.mp4',
+  'ZN.mp4'
+];
+
+function getTstFolderCandidates() {
+  const homeDir = process.env.HOME || '/data/data/com.termux/files/home';
+  return [
+    path.join(BASE_DIR, 'TstCMDLB'),
+    path.join(homeDir, 'TstCMDLB'),
+    path.join(homeDir, 'storage', 'shared', 'TstCMDLB'),
+    path.join(homeDir, 'storage', 'shared', 'Download', 'TstCMDLB'),
+    path.join(homeDir, 'storage', 'shared', 'DCIM', 'TstCMDLB'),
+    path.join(homeDir, 'storage', 'shared', 'Movies', 'TstCMDLB'),
+    path.join(BASE_DIR, 'media', 'TstCMDLB')
+  ];
+}
+
 function resolveMediaFile(fileName) {
   const inMedia = path.join(BASE_DIR, 'media', fileName);
   if (fs.existsSync(inMedia)) return inMedia;
@@ -119,6 +215,86 @@ function getStrictTestVideoBuffer() {
     const buf = getValidMediaBuffer(p, 5120);
     if (buf) return buf;
   }
+  return null;
+}
+
+function collectAvailableTstVideos() {
+  const folders = getTstFolderCandidates().filter((dir) => {
+    try {
+      return fs.existsSync(dir) && fs.statSync(dir).isDirectory();
+    } catch (_) {
+      return false;
+    }
+  });
+
+  const foundByName = new Map();
+
+  for (const dir of folders) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch (_) {
+      continue;
+    }
+    const exactLowerMap = new Map();
+    for (const entry of entries) {
+      exactLowerMap.set(String(entry).toLowerCase(), path.join(dir, entry));
+    }
+
+    for (const name of TST_VIDEO_NAMES) {
+      const low = name.toLowerCase();
+      if (foundByName.has(low)) continue;
+      const fullPath = exactLowerMap.get(low);
+      if (fullPath && fs.existsSync(fullPath)) {
+        const isPrimary = PRIMARY_VIDEO_NAMES.has(low);
+        foundByName.set(low, {
+          name,
+          filePath: fullPath,
+          weight: isPrimary ? 35 : 1
+        });
+      }
+    }
+
+    for (const entry of entries) {
+      const low = String(entry).toLowerCase();
+      if (!low.endsWith('.mp4') || foundByName.has(low)) continue;
+      const fullPath = path.join(dir, entry);
+      const isPrimary = PRIMARY_VIDEO_NAMES.has(low);
+      foundByName.set(low, {
+        name: entry,
+        filePath: fullPath,
+        weight: isPrimary ? 35 : 1
+      });
+    }
+  }
+
+  return [...foundByName.values()];
+}
+
+function pickWeightedTstVideoBuffer() {
+  const pool = collectAvailableTstVideos();
+  if (pool.length > 0) {
+    const validPool = [];
+    for (const item of pool) {
+      const buf = getValidMediaBuffer(item.filePath, 1024);
+      if (buf) validPool.push({ ...item, buf });
+    }
+    if (validPool.length > 0) {
+      const totalWeight = validPool.reduce((acc, item) => acc + item.weight, 0);
+      let roll = Math.random() * totalWeight;
+      for (const item of validPool) {
+        roll -= item.weight;
+        if (roll <= 0) {
+          return { buf: item.buf, name: item.name, folder: path.dirname(item.filePath) };
+        }
+      }
+      const last = validPool[validPool.length - 1];
+      return { buf: last.buf, name: last.name, folder: path.dirname(last.filePath) };
+    }
+  }
+
+  const fallbackBuf = getStrictTestVideoBuffer();
+  if (fallbackBuf) return { buf: fallbackBuf, name: 'test_circle.mp4', folder: BASE_DIR };
   return null;
 }
 
@@ -177,6 +353,7 @@ const DEFAULT_SECRET_QUESTIONS = [
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+const GROUP_META_CACHE_TTL_MS = 30 * 1000;
 
 const activeGames = new Map();
 const pendingSongRequests = new Map();
@@ -189,6 +366,25 @@ const userGamesBanned = new Map();
 const adminWinEnabledChats = new Map();
 const activeSwitchSessions = new Map();
 const activeSecretSessions = new Map();
+const groupMetaCache = new Map();
+
+async function getCachedGroupMetadata(sock, chatId) {
+  if (!chatId || !chatId.endsWith('@g.us') || !sock?.groupMetadata) return null;
+  const now = Date.now();
+  const cached = groupMetaCache.get(chatId);
+  if (cached && now - cached.ts < GROUP_META_CACHE_TTL_MS) {
+    return cached.data;
+  }
+  try {
+    const data = await sock.groupMetadata(chatId);
+    if (data) {
+      groupMetaCache.set(chatId, { ts: now, data });
+    }
+    return data;
+  } catch (_) {
+    return cached?.data || null;
+  }
+}
 
 function isInfinitySymbol(raw) {
   if (!raw) return false;
@@ -698,8 +894,8 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
   }
   const ids = getSenderCandidates(msg, sock);
   if (chatId && chatId.endsWith('@g.us') && sock?.groupMetadata) {
-    try {
-      const meta = await sock.groupMetadata(chatId);
+    const meta = await getCachedGroupMetadata(sock, chatId);
+    if (meta) {
       const msgNums = new Set(ids.map(normalizeId).filter(Boolean));
       for (const p of meta?.participants || []) {
         const pIds = [p?.id, p?.jid, p?.lid, p?.phoneNumber].filter(Boolean);
@@ -709,7 +905,7 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
           return true;
         }
       }
-    } catch (_) {}
+    }
   }
   return false;
 }
@@ -730,14 +926,11 @@ function shouldCountWinForSender(chatId, msg, isFromMe, sock) {
 }
 async function resolveGroupTargetJid(sock, chatId, targetJid) {
   if (!chatId.endsWith('@g.us')) return targetJid;
-  try {
-    const meta = await sock.groupMetadata(chatId);
-    const targetNum = normalizeId(targetJid);
-    const matched = (meta?.participants || []).find((p) => p.id === targetJid || (targetNum && normalizeId(p.id) === targetNum));
-    return matched?.id || targetJid;
-  } catch (_) {
-    return targetJid;
-  }
+  const meta = await getCachedGroupMetadata(sock, chatId);
+  if (!meta) return targetJid;
+  const targetNum = normalizeId(targetJid);
+  const matched = (meta?.participants || []).find((p) => p.id === targetJid || (targetNum && normalizeId(p.id) === targetNum));
+  return matched?.id || targetJid;
 }
 
 async function updateGroupAdminRole(sock, chatId, targetJid, action) {
@@ -758,7 +951,7 @@ async function kickGroupMember(sock, chatId, targetJid) {
 async function kickAllExceptAdminsAndBot(sock, chatId) {
   if (!chatId.endsWith('@g.us')) return;
   try {
-    const meta = await sock.groupMetadata(chatId);
+    const meta = await getCachedGroupMetadata(sock, chatId);
     const botNum = normalizeId(sock.user?.id || '');
     const protectedNums = new Set([...KICK_EXEMPT_NUMBERS, botNum].filter(Boolean));
     const toKick = (meta?.participants || []).map((p) => p.id).filter((jid) => {
@@ -1023,7 +1216,7 @@ async function fetchAiResponseText(promptText, historyText, sessionName, timeout
     : "تحدث بالعربية الطبيعية الودودة والمباشرة كأنك تتكلم في شات حقيقي.";
 
   const systemPrompt = [
-    "اسمك لونار (Lunar) وأنت مساعد نصي ذكي ودود وعفوي.",
+    "اسمك لونار (Lunar) وأنت مساعد نصي ذكي ودود وعفوي وصنعك DML.",
     "أنت مساعد نصي فقط ولا تولّد صورًا أو فيديوهات أو موسيقى.",
     nameInstruction
   ].join(" ");
@@ -1869,11 +2062,12 @@ async function handleIncomingMessage(sock, msg) {
     if (text === ".تست") {
       if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
       await reactWithEmoji(sock, chatId, msg, '🌙');
-      const vidBuf = getStrictTestVideoBuffer();
-      if (vidBuf) {
-        return void await safeSend(sock, chatId, { video: vidBuf, ptv: true }, msg);
+      const picked = pickWeightedTstVideoBuffer();
+      if (picked?.buf) {
+        console.log("[TST_VIDEO_NOTE]", { chatId, file: picked.name, folder: picked.folder });
+        return void await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
       }
-      return void await safeSend(sock, chatId, { text: '*🌙ملف test_circle.mp4 غير موجود أو تالف🌙*' }, msg);
+      return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات في مجلد TstCMDLB أو test_circle.mp4🌙*' }, msg);
     }
 
     // =====================================================
@@ -2082,7 +2276,7 @@ async function handleIncomingMessage(sock, msg) {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📋');
     if (!chatId.endsWith('@g.us')) return;
     try {
-      const meta = await sock.groupMetadata(chatId);
+      const meta = await getCachedGroupMetadata(sock, chatId);
       const memberJids = [];
       const mentionTags = [];
       for (const p of meta?.participants || []) {
@@ -2108,7 +2302,7 @@ async function handleIncomingMessage(sock, msg) {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📖');
     if (!chatId.endsWith('@g.us')) return;
     try {
-      const meta = await sock.groupMetadata(chatId);
+      const meta = await getCachedGroupMetadata(sock, chatId);
       const memberJids = [];
       const memberLines = [];
       for (const p of meta?.participants || []) {
@@ -2157,7 +2351,7 @@ async function handleIncomingMessage(sock, msg) {
   // =====================================================
   if (text.startsWith('.منح')) {
     const mentioned = getMentionedJids(msg);
-    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*🌙يرجى منشن الشخص🌙*' }, msg);
+    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
     const rawAmount = extractCommandArgsWithoutMentions(text, '.منح');
     const senderProfile = getUserProfile(senderJid);
     const senderInfinite = isUserInfiniteMoney(senderProfile);
@@ -2313,13 +2507,13 @@ async function handleIncomingMessage(sock, msg) {
     if (moonBuf) {
       return void await safeSend(sock, chatId, {
         image: moonBuf,
-        caption: `${captionLine}\n*🌙لا توجد صورة محفوظة لهذا الشخص🌙*`,
+        caption: `${captionLine}\n*🌙لا توجد صورة محفوظة لهذا الشخص بعد🌙*`,
         mentions: [viewJid]
       }, msg);
     }
 
     return void await safeSend(sock, chatId, {
-      text: `${captionLine}\n*🌙لا توجد صورة محفوظة لهذا الشخص🌙*`,
+      text: `${captionLine}\n*🌙لا توجد صورة محفوظة لهذا الشخص بعد🌙*`,
       mentions: [viewJid]
     }, msg);
   }
@@ -2449,7 +2643,7 @@ async function handleIncomingMessage(sock, msg) {
     }
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '🪦');
     const mentioned = getMentionedJids(msg);
-    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*🌙يرجى منشن شخص او الكل🌙*' }, msg);
+    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
     const targetJid = mentioned[0];
     const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
     await safeSend(sock, chatId, { text: `*🌙تم طرد @${targetTag}🌙*`, mentions: [targetJid] }, msg);
