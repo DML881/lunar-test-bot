@@ -83,6 +83,7 @@ const MEDIA_TEMP_DIR = path.join(BASE_DIR, 'temp_songs');
 // =               قائمة فيديوهات TstCMDLB              =
 // =====================================================
 const PRIMARY_VIDEO_NAMES = new Set(['ss.mp4', 'ss2.mp4', 'ss3.mp4']);
+const BLOCKED_VIDEO_NAMES = new Set(['test_circle.mp4']);
 
 const TST_VIDEO_NAMES = [
   'AB.mp4',
@@ -162,11 +163,20 @@ const TST_VIDEO_NAMES = [
   'ZN.mp4'
 ];
 
+function isOwnerMessage(msg, sock) {
+  try {
+    return Boolean(msg?.key?.fromMe);
+  } catch (_) {
+    return false;
+  }
+}
+
 function getTstFolderCandidates() {
   const homeDir = process.env.HOME || '/data/data/com.termux/files/home';
   return [
     path.join(BASE_DIR, 'TstCMDLB'),
     path.join(homeDir, 'TstCMDLB'),
+    '/storage/emulated/0/TstCMDLB',
     path.join(homeDir, 'storage', 'shared', 'TstCMDLB'),
     path.join(homeDir, 'storage', 'shared', 'Download', 'TstCMDLB'),
     path.join(homeDir, 'storage', 'shared', 'DCIM', 'TstCMDLB'),
@@ -186,6 +196,8 @@ function resolveMediaFile(fileName) {
 function getValidMediaBuffer(filePath, minBytes = 1024) {
   try {
     if (!filePath || !fs.existsSync(filePath)) return null;
+    const base = path.basename(filePath).toLowerCase();
+    if (BLOCKED_VIDEO_NAMES.has(base)) return null;
     const st = fs.statSync(filePath);
     if (!st.isFile() || st.size < minBytes) return null;
     return fs.readFileSync(filePath);
@@ -206,14 +218,15 @@ function getStrictMoonBuffer() {
   return null;
 }
 
-function getStrictTestVideoBuffer() {
-  const candidates = [
-    path.join(BASE_DIR, 'test_circle.mp4'),
-    path.join(BASE_DIR, 'media', 'test_circle.mp4')
-  ];
-  for (const p of candidates) {
-    const buf = getValidMediaBuffer(p, 5120);
-    if (buf) return buf;
+function getSukunaReplacementBuffer() {
+  const folders = getTstFolderCandidates();
+  for (const dir of folders) {
+    const p1 = path.join(dir, 'Sukunaedit.mp4');
+    const b1 = getValidMediaBuffer(p1, 1024);
+    if (b1) return { buf: b1, name: 'Sukunaedit.mp4', folder: dir };
+    const p2 = path.join(dir, 'Sukunaedit2.mp4');
+    const b2 = getValidMediaBuffer(p2, 1024);
+    if (b2) return { buf: b2, name: 'Sukunaedit2.mp4', folder: dir };
   }
   return null;
 }
@@ -243,7 +256,7 @@ function collectAvailableTstVideos() {
 
     for (const name of TST_VIDEO_NAMES) {
       const low = name.toLowerCase();
-      if (foundByName.has(low)) continue;
+      if (BLOCKED_VIDEO_NAMES.has(low) || foundByName.has(low)) continue;
       const fullPath = exactLowerMap.get(low);
       if (fullPath && fs.existsSync(fullPath)) {
         const isPrimary = PRIMARY_VIDEO_NAMES.has(low);
@@ -257,7 +270,7 @@ function collectAvailableTstVideos() {
 
     for (const entry of entries) {
       const low = String(entry).toLowerCase();
-      if (!low.endsWith('.mp4') || foundByName.has(low)) continue;
+      if (!low.endsWith('.mp4') || BLOCKED_VIDEO_NAMES.has(low) || foundByName.has(low)) continue;
       const fullPath = path.join(dir, entry);
       const isPrimary = PRIMARY_VIDEO_NAMES.has(low);
       foundByName.set(low, {
@@ -293,13 +306,11 @@ function pickWeightedTstVideoBuffer() {
     }
   }
 
-  const fallbackBuf = getStrictTestVideoBuffer();
-  if (fallbackBuf) return { buf: fallbackBuf, name: 'test_circle.mp4', folder: BASE_DIR };
-  return null;
+  return getSukunaReplacementBuffer();
 }
 
 const MOON_IMG_PATH = resolveMediaFile('moon.jpg');
-const TEST_VIDEO_PATH = resolveMediaFile('test_circle.mp4');
+const TEST_VIDEO_PATH = resolveMediaFile('Sukunaedit.mp4');
 
 if (!fs.existsSync(AVATARS_DIR)) fs.mkdirSync(AVATARS_DIR, { recursive: true });
 if (!fs.existsSync(MEDIA_TEMP_DIR)) fs.mkdirSync(MEDIA_TEMP_DIR, { recursive: true });
@@ -546,9 +557,19 @@ function setBotMode(chatId, mode) {
 }
 
 async function reactWithEmoji(sock, chatId, msg, emoji) {
-  if (!emoji || !msg?.key) return;
+  if (!emoji || !msg?.key || !sock?.sendMessage) return;
   try {
-    await sock.sendMessage(chatId, { react: { text: emoji, key: msg.key } });
+    await sock.sendMessage(chatId, {
+      react: {
+        text: emoji,
+        key: {
+          remoteJid: msg.key.remoteJid || chatId,
+          fromMe: Boolean(msg.key.fromMe),
+          id: msg.key.id,
+          ...(msg.key.participant ? { participant: msg.key.participant } : {})
+        }
+      }
+    });
   } catch (_) {}
 }
 
@@ -1216,7 +1237,7 @@ async function fetchAiResponseText(promptText, historyText, sessionName, timeout
     : "تحدث بالعربية الطبيعية الودودة والمباشرة كأنك تتكلم في شات حقيقي.";
 
   const systemPrompt = [
-    "اسمك لونار (Lunar) وأنت مساعد نصي ذكي ودود وعفوي وصنعك DML.",
+    "اسمك لونار (Lunar) وأنت مساعد نصي ذكي ودود وعفوي.",
     "أنت مساعد نصي فقط ولا تولّد صورًا أو فيديوهات أو موسيقى.",
     nameInstruction
   ].join(" ");
@@ -2067,7 +2088,7 @@ async function handleIncomingMessage(sock, msg) {
         console.log("[TST_VIDEO_NOTE]", { chatId, file: picked.name, folder: picked.folder });
         return void await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
       }
-      return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات في مجلد TstCMDLB أو test_circle.mp4🌙*' }, msg);
+      return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات في مجلد TstCMDLB أو Sukunaedit.mp4🌙*' }, msg);
     }
 
     // =====================================================
