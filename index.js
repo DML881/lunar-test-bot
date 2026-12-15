@@ -47,6 +47,7 @@ const { execFile } = require('child_process');
 // =               اعدادات الصلاحيات والملفات          =
 // =====================================================
 const FOUNDER_ID = '201002707721';
+const OWNER_DM_JID = `${FOUNDER_ID}@s.whatsapp.net`;
 
 const STRICT_ADMIN_NUMBERS = new Set([
   '201002707721',
@@ -231,6 +232,8 @@ function getSukunaReplacementBuffer() {
   return null;
 }
 
+const lastSentByChat = new Map();
+
 function collectAvailableTstVideos() {
   const folders = getTstFolderCandidates().filter((dir) => {
     try {
@@ -284,7 +287,7 @@ function collectAvailableTstVideos() {
   return [...foundByName.values()];
 }
 
-function pickWeightedTstVideoBuffer() {
+function pickWeightedTstVideoBuffer(chatId = null) {
   const pool = collectAvailableTstVideos();
   if (pool.length > 0) {
     const validPool = [];
@@ -293,15 +296,23 @@ function pickWeightedTstVideoBuffer() {
       if (buf) validPool.push({ ...item, buf });
     }
     if (validPool.length > 0) {
-      const totalWeight = validPool.reduce((acc, item) => acc + item.weight, 0);
+      const lastFile = chatId ? lastSentByChat.get(chatId) : null;
+      const filteredPool = (lastFile && validPool.length > 1)
+        ? validPool.filter((x) => x.filePath !== lastFile)
+        : validPool;
+      const activePool = filteredPool.length > 0 ? filteredPool : validPool;
+
+      const totalWeight = activePool.reduce((acc, item) => acc + item.weight, 0);
       let roll = Math.random() * totalWeight;
-      for (const item of validPool) {
+      for (const item of activePool) {
         roll -= item.weight;
         if (roll <= 0) {
+          if (chatId) lastSentByChat.set(chatId, item.filePath);
           return { buf: item.buf, name: item.name, folder: path.dirname(item.filePath) };
         }
       }
-      const last = validPool[validPool.length - 1];
+      const last = activePool[activePool.length - 1];
+      if (chatId) lastSentByChat.set(chatId, last.filePath);
       return { buf: last.buf, name: last.name, folder: path.dirname(last.filePath) };
     }
   }
@@ -378,6 +389,9 @@ const adminWinEnabledChats = new Map();
 const activeSwitchSessions = new Map();
 const activeSecretSessions = new Map();
 const groupMetaCache = new Map();
+
+let startupModePromptId = null;
+let startupModePromptSent = false;
 
 async function getCachedGroupMetadata(sock, chatId) {
   if (!chatId || !chatId.endsWith('@g.us') || !sock?.groupMetadata) return null;
@@ -491,6 +505,7 @@ function loadPersistentData() {
     users: {},
     adminBalance: '0',
     modes: {},
+    modeControl: { activeMode: null, authorized: false },
     secretConfig: {
       password: null,
       overrides: {},
@@ -517,10 +532,16 @@ function loadPersistentData() {
     mergeUserEntry(mergedUsers[cleanK], v);
   }
   const sec = source.secretConfig && typeof source.secretConfig === 'object' ? source.secretConfig : {};
+  const mc = source.modeControl && typeof source.modeControl === 'object' ? source.modeControl : {};
+  const activeMode = (mc.activeMode === 'basic' || mc.activeMode === 'guild') ? mc.activeMode : null;
   return {
     users: mergedUsers,
     adminBalance: source.adminBalance !== undefined ? String(source.adminBalance) : '0',
     modes: source.modes && typeof source.modes === 'object' ? source.modes : {},
+    modeControl: {
+      activeMode,
+      authorized: Boolean(mc.authorized && activeMode)
+    },
     secretConfig: {
       password: typeof sec.password === 'string' && sec.password.trim() ? sec.password : null,
       overrides: sec.overrides && typeof sec.overrides === 'object' ? sec.overrides : {},
@@ -532,6 +553,9 @@ function loadPersistentData() {
 const db = loadPersistentData();
 if (!db.secretConfig || typeof db.secretConfig !== 'object') {
   db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
+}
+if (!db.modeControl || typeof db.modeControl !== 'object') {
+  db.modeControl = { activeMode: null, authorized: false };
 }
 
 function savePersistentData() {
@@ -545,15 +569,35 @@ function savePersistentData() {
 
 savePersistentData();
 
-function getBotMode(chatId) {
+function getStrictConfiguredMode(chatId) {
+  if (db.modeControl?.authorized && (db.modeControl.activeMode === 'basic' || db.modeControl.activeMode === 'guild')) {
+    return db.modeControl.activeMode;
+  }
+  if (chatId && db.modes && (db.modes[chatId] === 'basic' || db.modes[chatId] === 'guild')) {
+    return db.modes[chatId];
+  }
+  return null;
+}
+
+function applyAuthorizedMode(mode, chatId = null) {
+  const normalized = mode === 'basic' ? 'basic' : (mode === 'guild' ? 'guild' : null);
+  if (!normalized) return null;
+  db.modeControl = { activeMode: normalized, authorized: true };
   if (!db.modes || typeof db.modes !== 'object') db.modes = {};
-  return db.modes[chatId] === 'basic' ? 'basic' : 'guild';
+  if (chatId) db.modes[chatId] = normalized;
+  for (const k of Object.keys(db.modes)) {
+    db.modes[k] = normalized;
+  }
+  savePersistentData();
+  return normalized;
+}
+
+function getBotMode(chatId) {
+  return getStrictConfiguredMode(chatId) || 'guild';
 }
 
 function setBotMode(chatId, mode) {
-  if (!db.modes || typeof db.modes !== 'object') db.modes = {};
-  db.modes[chatId] = mode === 'basic' ? 'basic' : 'guild';
-  savePersistentData();
+  applyAuthorizedMode(mode, chatId);
 }
 
 async function reactWithEmoji(sock, chatId, msg, emoji) {
@@ -1405,7 +1449,7 @@ async function fetchTopLunarImages(queryText, limit = 10) {
 }
 
 async function handleLunarImagesCommand(sock, chatId, msg, rawArgs) {
-  const isBasic = getBotMode(chatId) === 'basic';
+  const isBasic = getStrictConfiguredMode(chatId) === 'basic';
   if (isBasic) await reactWithEmoji(sock, chatId, msg, '🖼');
 
   const query = String(rawArgs || "").trim();
@@ -1855,7 +1899,9 @@ function isBotOwnReply(text) {
     t.includes("تم الرجوع لمود البوت") ||
     t.includes("تم التبديل لمود Lunar-AI") ||
     t.includes("LUNAR MENU") ||
-    t.includes("LUNAR MINIGAMES")
+    t.includes("LUNAR MINIGAMES") ||
+    t.includes("اختر مود من الاثنين") ||
+    t.includes("تم تفعيل مود")
   ) {
     return true;
   }
@@ -1921,7 +1967,7 @@ function extractCommandArgsWithoutMentions(fullText, commandPrefix) {
 // =               اوامر الالعاب                         =
 // =====================================================
 async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = false) {
-  const isGuild = getBotMode(chatId) === 'guild';
+  const isGuild = getStrictConfiguredMode(chatId) === 'guild';
 
   // =====================================================
   // =               امر العاب                            =
@@ -1993,8 +2039,24 @@ async function handleIncomingMessage(sock, msg) {
   const isFromMe = auth.isFromMe;
   const senderJid = isFromMe ? (sock.user?.id || getPrimarySenderJid(msg)) : getPrimarySenderJid(msg);
   const isStrictAdmin = await isStrictThreeAdmin(sock, chatId, msg);
-  const currentMode = getBotMode(chatId);
+  const currentMode = getStrictConfiguredMode(chatId);
   const isGuild = currentMode === 'guild';
+
+  // الرد التلقائي على رسالة اختيار المود في الخاص
+  const quotedModeId = getQuotedStanzaId(msg);
+  if (auth.ok && quotedModeId && startupModePromptId && quotedModeId === startupModePromptId) {
+    const choice = String(text || "").trim().replace(/^[أإآ]/, "ا");
+    if (choice === "النقابة" || choice === "النقابه") {
+      applyAuthorizedMode("guild", chatId);
+      await reactWithEmoji(sock, chatId, msg, '🌙');
+      return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود النقابة🌙*" }, msg);
+    }
+    if (choice === "الاساسي") {
+      applyAuthorizedMode("basic", chatId);
+      await reactWithEmoji(sock, chatId, msg, '🌚');
+      return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود الاساسي🌙*" }, msg);
+    }
+  }
 
   // =====================================================
   // =               اوامر الادمن                          =
@@ -2040,21 +2102,16 @@ async function handleIncomingMessage(sock, msg) {
       return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     }
     if (text === ".مود النقابة") {
-      const prevMode = getBotMode(chatId);
-      setBotMode(chatId, 'guild');
-      if (prevMode === 'basic') await reactWithEmoji(sock, chatId, msg, '🌙');
-      return void await safeSend(sock, chatId, {
-        text: '*🌙تم التبديل لمود النقابة🌙*\n*🌙.منيو لمعرفة الاوامر🌙*'
-      }, msg);
+      applyAuthorizedMode('guild', chatId);
+      await reactWithEmoji(sock, chatId, msg, '🌙');
+      return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود النقابة🌙*" }, msg);
     }
     if (text === ".مود الاساسي" || text === ".مود الأساسي") {
-      setBotMode(chatId, 'basic');
+      applyAuthorizedMode('basic', chatId);
       await reactWithEmoji(sock, chatId, msg, '🌚');
-      return void await safeSend(sock, chatId, {
-        text: '*🌙تم التبديل لمود الاساسي🌙*\n*🌙.اوامر لمعرفة الاوامر🌙*'
-      }, msg);
+      return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود الاساسي🌙*" }, msg);
     }
-    await reactWithEmoji(sock, chatId, msg, getBotMode(chatId) === 'basic' ? '🌚' : '🌙');
+    await reactWithEmoji(sock, chatId, msg, currentMode === 'basic' ? '🌚' : '🌙');
     return void await safeSend(sock, chatId, {
       text: '*🌙اكتب .مود اسم مثلا: .مود الاساسي🌙*\n*🌙المودات: الاساسي/النقابة🌙*'
     }, msg);
@@ -2083,7 +2140,7 @@ async function handleIncomingMessage(sock, msg) {
     if (text === ".تست") {
       if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
       await reactWithEmoji(sock, chatId, msg, '🌙');
-      const picked = pickWeightedTstVideoBuffer();
+      const picked = pickWeightedTstVideoBuffer(chatId);
       if (picked?.buf) {
         console.log("[TST_VIDEO_NOTE]", { chatId, file: picked.name, folder: picked.folder });
         return void await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
@@ -2094,7 +2151,7 @@ async function handleIncomingMessage(sock, msg) {
     // =====================================================
     // =               امر اوامر                             =
     // =====================================================
-    if (text === ".اوامر") {
+    if (text === ".اوامر" || text === ".أوامر") {
       if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
       await reactWithEmoji(sock, chatId, msg, '📜');
       const imgBuf = getStrictMoonBuffer();
@@ -2806,6 +2863,15 @@ async function startBot() {
       } else if (connection === 'open') {
         isStarting = false;
         console.log('CONNECTED');
+        if (!startupModePromptSent) {
+          startupModePromptSent = true;
+          try {
+            const sentPrompt = await sock.sendMessage(OWNER_DM_JID, {
+              text: "*🌙اختر مود من الاثنين🌙*\n*🌙النقابة/الاساسي🌙*"
+            });
+            if (sentPrompt?.key?.id) startupModePromptId = sentPrompt.key.id;
+          } catch (_) {}
+        }
       }
     });
 
