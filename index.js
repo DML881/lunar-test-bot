@@ -1256,7 +1256,7 @@ function buildSmartConversationalFallback(promptText, recentMessages, sessionNam
     return prefix + "أنا تمام وزي الفل، شغال ومصحصح معاك. وأنت كيف أمورك؟";
   }
   if (/(اسمك|مين انت|من انت)/i.test(q)) {
-    return prefix + "أنا لونار، مساعدك النصي في الشات. أقدر أساعدك في الأسئلة، الأفكار، الكتابة، والحسابات.";
+    return prefix + "أنا لونار، صنعني DML مساعدك النصي في الشات. أقدر أساعدك في الأسئلة، الأفكار، الكتابة، والحسابات.";
   }
   if (prevBot) {
     const shortPrev = prevBot.replace(/\s+/g, " ").slice(0, 80);
@@ -2152,8 +2152,8 @@ async function handleIncomingMessage(sock, msg) {
     // =               امر اوامر                             =
     // =====================================================
     if (text === ".اوامر" || text === ".أوامر") {
-      if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
-      await reactWithEmoji(sock, chatId, msg, '📜');
+      if (!isStrictAdmin) return void await safeSend
+        await reactWithEmoji(sock, chatId, msg, '📜');
       const imgBuf = getStrictMoonBuffer();
       if (imgBuf) {
         return void await safeSend(sock, chatId, { image: imgBuf, caption: BASIC_MODE_MENU }, msg);
@@ -2170,14 +2170,16 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
   if (senderJid) recordDailyStreakMessage(senderJid);
-
+}
   if (text === '.فتح الفوز') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
+    await reactWithEmoji(sock, chatId, msg, '🔓');
     setAdminWinEnabled(chatId, true);
     return void await safeSend(sock, chatId, { text: '*🌙تم فتح احتساب الفوز للأدمن🌙*' }, msg);
   }
   if (text === '.قفل الفوز') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
+    await reactWithEmoji(sock, chatId, msg, '🔒');
     setAdminWinEnabled(chatId, false);
     return void await safeSend(sock, chatId, { text: '*🌙تم قفل احتساب الفوز للأدمن🌙*' }, msg);
   }
@@ -2278,10 +2280,10 @@ async function handleIncomingMessage(sock, msg) {
     return void await handleLunarImagesCommand(sock, chatId, msg, imgQuery);
   }
 
-  // =====================================================
-  // =               امر منيو                              =
-  // =====================================================
-  if (text === ".منيو" || (currentMode !== 'basic' && (text === ".اوامر" || text === ".أوامر"))) {
+// =====================================================
+// =               امر منيو                              =
+// =====================================================
+  if (text === ".منيو") {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📜');
     const imgBuf = getStrictMoonBuffer();
     if (imgBuf) {
