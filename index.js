@@ -47,7 +47,6 @@ const { execFile } = require('child_process');
 // =               اعدادات الصلاحيات والملفات          =
 // =====================================================
 const FOUNDER_ID = '201002707721';
-const OWNER_DM_JID = `${FOUNDER_ID}@s.whatsapp.net`;
 
 const STRICT_ADMIN_NUMBERS = new Set([
   '201002707721',
@@ -100,14 +99,6 @@ const TST_VIDEO_NAMES = [
   'Sukunaedit2.mp4', 'TJ.mp4', 'tokitoslayer.mp4', 'TYJJK.mp4', 'YA.mp4',
   'YE.mp4', 'YOGJ.mp4', 'ZN.mp4'
 ];
-
-function isOwnerMessage(msg, sock) {
-  try {
-    return Boolean(msg?.key?.fromMe);
-  } catch (_) {
-    return false;
-  }
-}
 
 function getTstFolderCandidates() {
   const homeDir = process.env.HOME || '/data/data/com.termux/files/home';
@@ -272,9 +263,6 @@ function pickWeightedTstVideoBuffer(chatId = null) {
   return getSukunaReplacementBuffer();
 }
 
-const MOON_IMG_PATH = resolveMediaFile('moon.jpg');
-const TEST_VIDEO_PATH = resolveMediaFile('Sukunaedit.mp4');
-
 if (!fs.existsSync(AVATARS_DIR)) fs.mkdirSync(AVATARS_DIR, { recursive: true });
 if (!fs.existsSync(MEDIA_TEMP_DIR)) fs.mkdirSync(MEDIA_TEMP_DIR, { recursive: true });
 
@@ -341,9 +329,6 @@ const adminWinEnabledChats = new Map();
 const activeSwitchSessions = new Map();
 const activeSecretSessions = new Map();
 const groupMetaCache = new Map();
-
-let startupModePromptId = null;
-let startupModePromptSent = false;
 
 async function getCachedGroupMetadata(sock, chatId) {
   if (!chatId || !chatId.endsWith('@g.us') || !sock?.groupMetadata) return null;
@@ -457,7 +442,7 @@ function loadPersistentData() {
     users: {},
     adminBalance: '0',
     modes: {},
-    modeControl: { activeMode: null, authorized: false },
+    modeControl: { activeMode: 'guild', authorized: true },
     secretConfig: {
       password: null,
       overrides: {},
@@ -484,15 +469,13 @@ function loadPersistentData() {
     mergeUserEntry(mergedUsers[cleanK], v);
   }
   const sec = source.secretConfig && typeof source.secretConfig === 'object' ? source.secretConfig : {};
-  const mc = source.modeControl && typeof source.modeControl === 'object' ? source.modeControl : {};
-  const activeMode = (mc.activeMode === 'basic' || mc.activeMode === 'guild') ? mc.activeMode : null;
   return {
     users: mergedUsers,
     adminBalance: source.adminBalance !== undefined ? String(source.adminBalance) : '0',
     modes: source.modes && typeof source.modes === 'object' ? source.modes : {},
     modeControl: {
-      activeMode,
-      authorized: Boolean(mc.authorized && activeMode)
+      activeMode: 'guild',
+      authorized: true
     },
     secretConfig: {
       password: typeof sec.password === 'string' && sec.password.trim() ? sec.password : null,
@@ -506,9 +489,10 @@ const db = loadPersistentData();
 if (!db.secretConfig || typeof db.secretConfig !== 'object') {
   db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
 }
-if (!db.modeControl || typeof db.modeControl !== 'object') {
-  db.modeControl = { activeMode: null, authorized: false };
+if (!Array.isArray(db.secretConfig.customQuestions)) {
+  db.secretConfig.customQuestions = [];
 }
+db.modeControl = { activeMode: 'guild', authorized: true };
 
 function savePersistentData() {
   try {
@@ -522,34 +506,25 @@ function savePersistentData() {
 savePersistentData();
 
 function getStrictConfiguredMode(chatId) {
-  if (db.modeControl?.authorized && (db.modeControl.activeMode === 'basic' || db.modeControl.activeMode === 'guild')) {
-    return db.modeControl.activeMode;
-  }
   if (chatId && db.modes && (db.modes[chatId] === 'basic' || db.modes[chatId] === 'guild')) {
     return db.modes[chatId];
   }
-  return null;
+  return 'guild';
 }
 
 function applyAuthorizedMode(mode, chatId = null) {
-  const normalized = mode === 'basic' ? 'basic' : (mode === 'guild' ? 'guild' : null);
-  if (!normalized) return null;
+  const normalized = mode === 'basic' ? 'basic' : 'guild';
   db.modeControl = { activeMode: normalized, authorized: true };
   if (!db.modes || typeof db.modes !== 'object') db.modes = {};
-  if (chatId) db.modes[chatId] = normalized;
-  for (const k of Object.keys(db.modes)) {
-    db.modes[k] = normalized;
+  if (chatId) {
+    db.modes[chatId] = normalized;
+  } else {
+    for (const k of Object.keys(db.modes)) {
+      db.modes[k] = normalized;
+    }
   }
   savePersistentData();
   return normalized;
-}
-
-function getBotMode(chatId) {
-  return getStrictConfiguredMode(chatId) || 'guild';
-}
-
-function setBotMode(chatId, mode) {
-  applyAuthorizedMode(mode, chatId);
 }
 
 async function reactWithEmoji(sock, chatId, msg, emoji) {
@@ -628,65 +603,58 @@ const ADMIN_ONLY_MESSAGE = '*🌙هذا الأمر للأدمن فقط🌙*';
 const FOUNDER_ONLY_MESSAGE = '*⚠️هذا الامر للمؤسس فقط⚠️*';
 const GAMES_BANNED_MESSAGE = '*🌙الالعاب مقفولة حاليا🌙*';
 
-const BASIC_MODE_MENU = [
-  "*🌙تست🌙*",
-  "*🌙اوامر🌙*",
-  "*🌙مود🌙*",
-  "*🌙اغنية🌙*",
-  "*🌙صور🌙*",
-  "*🌙سويتش🌙*"
-].join("\n");
-
 const NEW_LUNAR_MENU = [
   "*🌙👑اوامر المؤسس👑🌙*",
-  "*🌙سكريت🌙*",
-  "*🌙تعيين باس🌙*",
-  "*🌙ازالة الباس🌙*",
-  "*🌙تعيين اجابة🌙*",
+  "*🌙سكريت—فتح الاوامر السرية🌙*",
+  "*🌙تعيين باس—اضافة باسورد🌙*",
+  "*🌙ازالة الباس—ازالة الباسورد🌙*",
+  "*🌙تعيين اجابة—تغيير اجابة سؤال🌙*",
+  "*🌙تعيين سؤال—اضافة سؤال🌙*",
+  "*🌙ازالة سؤال—حذف سؤال🌙*",
   "*🌙🛡اوامر الأدمن🛡🌙*",
-  "*🌙فلوسي رقم🌙*",
-  "*🌙خصمي رقم🌙*",
-  "*🌙حظر @شخص🌙*",
-  "*🌙فك @شخص🌙*",
-  "*🌙حظر🌙*",
-  "*🌙فك🌙*",
-  "*🌙اشراف @شخص🌙*",
-  "*🌙تنزيل @شخص🌙*",
-  "*🌙ايقاف🌙*",
-  "*🌙تشغيل🌙*",
-  "*🌙صورة بوت🌙*",
-  "*🌙صورة @شخص🌙*",
-  "*🌙صورة🌙*",
-  "*🌙لقب @شخص اسم🌙*",
-  "*🌙لقب اسم🌙*",
-  "*🌙فلوس رقم @شخص🌙*",
-  "*🌙خصم رقم @شخص🌙*",
-  "*🌙انذار @شخص🌙*",
-  "*🌙خصم انذار @شخص🌙*",
-  "*🌙طرد @شخص🌙*",
-  "*🌙طرد @الكل🌙*",
-  "*🌙رتبة @شخص اسم🌙*",
-  "*🌙رتبة اسم🌙*",
-  "*🌙بروفايل @شخص🌙*",
-  "*🌙القاب🌙*",
-  "*🌙فتح🌙*",
-  "*🌙قفل🌙*",
-  "*🌙منشن🌙*",
-  "*🌙اغنية اسم🌙*",
-  "*🌙صور اسم🌙*",
-  "*🌙سويتش🌙*",
-  "*🌙مود اسم🌙*",
+  "*🌙تست—تأكيد ان البوت شغال مع ايديت🌙*",
+  "*🌙فلوس رقم—اضافة فلوس للادمن🌙*",
+  "*🌙خصم رقم—خصم فلوس من الادمن🌙*",
+  "*🌙حظر @شخص—حظر شخص من الالعاب🌙*",
+  "*🌙فك @شخص—فك حظر شخص🌙*",
+  "*🌙حظر—حظر الكل من الالعاب🌙*",
+  "*🌙فك—فك حظر الكل من الالعاب🌙*",
+  "*🌙اشراف @شخص—اشراف شخص🌙*",
+  "*🌙تنزيل @شخص—تنزيل شخص لعضو🌙*",
+  "*🌙ايقاف—ايقاف البوت🌙*",
+  "*🌙تشغيل—تشغيل البوت🌙*",
+  "*🌙صورة بوت—حفظ صورة البوت🌙*",
+  "*🌙صورة @شخص—حفظ صورة بروفايل لشخص🌙*",
+  "*🌙صورة—حفظ صورة بروفايل للادمن🌙*",
+  "*🌙لقب @شخص اسم—حفظ لقب لشخص🌙*",
+  "*🌙لقب اسم—حفظ لقب للادمن🌙*",
+  "*🌙فلوس رقم @شخص—اعطاء فلوس لشخص🌙*",
+  "*🌙خصم رقم @شخص—خصم فلوس من شخص🌙*",
+  "*🌙انذار @شخص—اعطاء انذار لشخص🌙*",
+  "*🌙خصم انذار @شخص—خصم انذار من شخص🌙*",
+  "*🌙طرد @شخص—طرد شخص من الجروب🌙*",
+  "*🌙طرد @الكل—طرد الكل الا الادمن والبوت🌙*",
+  "*🌙رتبة @شخص اسم—حفظ رتبة لشخص🌙*",
+  "*🌙رتبة اسم—حفظ رتبة للادمن🌙*",
+  "*🌙بروفايل @شخص—فتح بروفايل شخص🌙*",
+  "*🌙القاب—منشن الكل مع القابهم🌙*",
+  "*🌙فتح—فتح الشات للكل🌙*",
+  "*🌙قفل—قفل الشات للاعضاء🌙*",
+  "*🌙منشن—منشن الكل🌙*",
+  "*🌙اغنية اسم—معلومات اغنية وتنزيلها🌙*",
+  "*🌙صور اسم—عشر صور للطلب🌙*",
+  "*🌙سويتش—فتح مود الAI🌙*",
   "*🌙🎮اوامر الالعاب🎮🌙*",
-  "*🌙تفكيك🌙*",
-  "*🌙تركيب🌙*",
-  "*🌙اعلام🌙*",
-  "*🌙سؤال🌙*",
-  "*🌙كتابة🌙*",
-  "*🌙العاب🌙*",
+  "*🌙تفكيك—تفكيك اسم شخصية انمي🌙*",
+  "*🌙تركيب—تركيب اسم شخصية انمي🌙*",
+  "*🌙اعلام—علم دولة عشوائي🌙*",
+  "*🌙سؤال—فزورة عشوائية🌙*",
+  "*🌙كتابة—حكمة عشوائية🌙*",
+  "*🌙شرح—شرح اي لعبة🌙*",
   "*🌙🧢اوامر للكل🧢🌙*",
-  "*🌙منيو🌙*",
-  "*🌙بروفايل🌙*",
-  "*🌙منح @شخص رقم🌙*"
+  "*🌙اوامر—معرفة الاوامر🌙*",
+  "*🌙بروفايل—فتح بروفايلك واحصائياتك🌙*",
+  "*🌙منح @شخص—منح شخص فلوس من رصيدك🌙*"
 ].join("\n");
 
 const NEW_LUNAR_GAMES_LIST = [
@@ -1604,7 +1572,9 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
     text.startsWith('.تعيين باس') ||
     text === '.ازالة الباس' ||
     text.startsWith('.تعيين اجابة') ||
-    text.startsWith('.تعيين سؤال');
+    text.startsWith('.تعيين سؤال') ||
+    text.startsWith('.ازالة سؤال') ||
+    text.startsWith('.إزالة سؤال');
 
   if (!isSecretCmd) return false;
 
@@ -1695,6 +1665,31 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
     });
     savePersistentData();
     await safeSend(sock, chatId, { text: `*⚠️تم تعيين سؤال [${qPart}]⚠️*` }, msg);
+    return true;
+  }
+
+  if (text.startsWith('.ازالة سؤال') || text.startsWith('.إزالة سؤال')) {
+    const rawQ = text.replace(/^\.(?:ازالة|إزالة)\s*سؤال\s*(?:السؤال\s*)?/i, '').trim();
+    if (!rawQ) {
+      await safeSend(sock, chatId, { text: '*⚠️اكتب السؤال بعد الأمر، مثال: .ازالة سؤال ما لونك المفضل⚠️*' }, msg);
+      return true;
+    }
+    const qNorm = normalizeGameText(rawQ);
+    const customList = Array.isArray(db.secretConfig.customQuestions) ? db.secretConfig.customQuestions : [];
+    const beforeLen = customList.length;
+    db.secretConfig.customQuestions = customList.filter((item) => {
+      const itemNorm = normalizeGameText(item?.q || '');
+      return itemNorm !== qNorm && !itemNorm.includes(qNorm) && !qNorm.includes(itemNorm);
+    });
+    if (db.secretConfig.overrides && db.secretConfig.overrides[qNorm]) {
+      delete db.secretConfig.overrides[qNorm];
+    }
+    savePersistentData();
+    if (db.secretConfig.customQuestions.length < beforeLen) {
+      await safeSend(sock, chatId, { text: `*⚠️تم حذف السؤال [${rawQ}]⚠️*` }, msg);
+    } else {
+      await safeSend(sock, chatId, { text: `*⚠️تمت إزالة التخصيص للسؤال [${rawQ}]⚠️*` }, msg);
+    }
     return true;
   }
 
@@ -1826,12 +1821,11 @@ function isBotOwnReply(text) {
     t.startsWith("*🌙 تم تحميل") ||
     t.startsWith("*🌙 تم إرسال") ||
     t.includes("[Lunar-AI]") ||
-    t.startsWith("*🌙مرحبا انا لونار🌙*") ||
+    t.includes("Lunar Connected") ||
     t.includes("تم الرجوع لمود البوت") ||
     t.includes("تم التبديل لمود Lunar-AI") ||
     t.includes("LUNAR MENU") ||
     t.includes("LUNAR MINIGAMES") ||
-    t.includes("اختر مود من الاثنين") ||
     t.includes("تم تفعيل مود")
   ) {
     return true;
@@ -1895,7 +1889,7 @@ function extractCommandArgsWithoutMentions(fullText, commandPrefix) {
 }
 
 // =====================================================
-// =               اوامر الالعاب                         =
+// =               اوامر الالعاب والشرح                  =
 // =====================================================
 async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = false) {
   const isGuild = getStrictConfiguredMode(chatId) === 'guild';
@@ -1905,6 +1899,34 @@ async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = 
     await safeSend(sock, chatId, { text: NEW_LUNAR_GAMES_LIST }, msg);
     return true;
   }
+
+  if (text === ".شرح" || text.startsWith(".شرح ")) {
+    if (isGuild) await reactWithEmoji(sock, chatId, msg, '📖');
+    const topic = text.slice('.شرح').trim();
+    const guides = {
+      "تفكيك": "*🌙شرح تفكيك: يرسل اسم شخصية انمي واول واحد يفككها حرف حرف الفائز🌙*",
+      "تركيب": "*🌙شرح تركيب: يرسل اسم شخصية انمي مفككة واول واحد يركبها لكلمة واحدة الفائز🌙*",
+      "اعلام": "*🌙شرح اعلام: يرسل علم دولة عشوائي واول واحد يرسل اسمه صح يفوز🌙*",
+      "سؤال": "*🌙شرح سؤال: تظهر فزورة عشوائية اول واحد يجيب الاجابة الفائز🌙*",
+      "كتابة": "*🌙شرح كتابة: تظهر حكمة عشوائية واول واحد يكتبها يفوز🌙*"
+    };
+    if (topic && guides[topic]) {
+      await safeSend(sock, chatId, { text: guides[topic] }, msg);
+    } else {
+      await safeSend(sock, chatId, {
+        text: [
+          "*🌙شرح الالعاب🌙*",
+          guides["تفكيك"],
+          guides["تركيب"],
+          guides["اعلام"],
+          guides["سؤال"],
+          guides["كتابة"]
+        ].join("\n")
+      }, msg);
+    }
+    return true;
+  }
+
   if (text === ".شرح كتابة") {
     await safeSend(sock, chatId, { text: "*🌙شرح كتابة: تظهر حكمة عشوائية واول واحد يكتبها يفوز🌙*" }, msg);
     return true;
@@ -1964,35 +1986,17 @@ async function handleIncomingMessage(sock, msg) {
   const currentMode = getStrictConfiguredMode(chatId);
   const isGuild = currentMode === 'guild';
 
-  // الرد التلقائي على رسالة اختيار المود في الخاص
-  const quotedModeId = getQuotedStanzaId(msg);
-  if (auth.ok && quotedModeId && startupModePromptId && quotedModeId === startupModePromptId) {
-    const choice = String(text || "").trim().replace(/^[أإآ]/, "ا");
-    if (choice === "النقابة" || choice === "النقابه") {
-      applyAuthorizedMode("guild", chatId);
-      await reactWithEmoji(sock, chatId, msg, '🌙');
-      return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود النقابة🌙*" }, msg);
-    }
-    if (choice === "الاساسي") {
-      applyAuthorizedMode("basic", chatId);
-      await reactWithEmoji(sock, chatId, msg, '🌚');
-      return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود الاساسي🌙*" }, msg);
-    }
-  }
-
   if (text === '.تشغيل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     setChatMuted(chatId, false);
-    if (currentMode === 'basic') await reactWithEmoji(sock, chatId, msg, '▶️');
-    else await reactWithEmoji(sock, chatId, msg, '▶');
+    await reactWithEmoji(sock, chatId, msg, '▶️');
     return void await safeSend(sock, chatId, { text: '*🌙تم تشغيل البوت🌙*' }, msg);
   }
 
   if (text === '.ايقاف') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     setChatMuted(chatId, true);
-    if (currentMode === 'basic') await reactWithEmoji(sock, chatId, msg, '⏸');
-    else await reactWithEmoji(sock, chatId, msg, '⏸');
+    await reactWithEmoji(sock, chatId, msg, '⏸');
     return void await safeSend(sock, chatId, { text: '*🌙تم ايقاف البوت🌙*' }, msg);
   }
 
@@ -2020,46 +2024,26 @@ async function handleIncomingMessage(sock, msg) {
       await reactWithEmoji(sock, chatId, msg, '🌚');
       return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود الاساسي🌙*" }, msg);
     }
-    await reactWithEmoji(sock, chatId, msg, currentMode === 'basic' ? '🌚' : '🌙');
-    return void await safeSend(sock, chatId, {
-      text: '*🌙اكتب .مود اسم مثلا: .مود الاساسي🌙*\n*🌙المودات: الاساسي/النقابة🌙*'
-    }, msg);
-  }
-
-  if (text.trim() === ".بوت" || text.trim() === "🌙.بوت🌙") {
     await reactWithEmoji(sock, chatId, msg, '🌙');
-    try {
-      await sock.sendMessage(chatId, { text: "*🌙مرحبا انا لونار🌙*\n*🌙.منيو لفتح الاوامر🌙*" }, { quoted: msg });
-    } catch (e) {
-      const m = String(e?.message || e || "");
-      if (!m.includes("bad-request")) console.log("BOT_REPLY_ERR:", m);
-    }
-    return;
+    return void await safeSend(sock, chatId, {
+      text: '*🌙اكتب .مود اسم مثلا: .مود النقابة🌙*\n*🌙المودات: النقابة/الاساسي🌙*'
+    }, msg);
   }
 
   if (text) console.log("[MSG]", { fromMe: isFromMe, chatId, mode: currentMode, text });
 
-  if (currentMode === 'basic') {
-    if (text === ".تست") {
-      if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
-      await reactWithEmoji(sock, chatId, msg, '🌙');
-      const picked = pickWeightedTstVideoBuffer(chatId);
-      if (picked?.buf) {
-        console.log("[TST_VIDEO_NOTE]", { chatId, file: picked.name, folder: picked.folder });
-        return void await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
-      }
-      return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات في مجلد TstCMDLB أو Sukunaedit.mp4🌙*' }, msg);
+  // أمر تست في النقابة فقط: يرسل _*🌙Lunar Connected🌙*_ ثم فيديو دائري عشوائي
+  if (text === ".تست") {
+    if (!isGuild) return;
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
+    await reactWithEmoji(sock, chatId, msg, '🌙');
+    await safeSend(sock, chatId, { text: '_*🌙Lunar Connected🌙*_' }, msg);
+    const picked = pickWeightedTstVideoBuffer(chatId);
+    if (picked?.buf) {
+      console.log("[TST_VIDEO_NOTE]", { chatId, file: picked.name, folder: picked.folder });
+      return void await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
     }
-
-    if (text === ".اوامر" || text === ".أوامر") {
-      if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
-      await reactWithEmoji(sock, chatId, msg, '📜');
-      const imgBuf = getStrictMoonBuffer();
-      if (imgBuf) {
-        return void await safeSend(sock, chatId, { image: imgBuf, caption: BASIC_MODE_MENU }, msg);
-      }
-      return void await safeSend(sock, chatId, { text: BASIC_MODE_MENU }, msg);
-    }
+    return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات في مجلد TstCMDLB أو Sukunaedit.mp4🌙*' }, msg);
   }
 
   if (text && await handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe)) {
@@ -2134,30 +2118,11 @@ async function handleIncomingMessage(sock, msg) {
     }
   }
 
-  if (quotedId && !text.startsWith(".") && text !== "1" && text !== "2") {
-    const quotedMsgObj = getContextInfo(msg)?.quotedMessage;
-    const quotedSender = getContextInfo(msg)?.participant || "";
-    const botNum = normalizeId(sock.user?.id || "");
-    const quotedSenderNum = normalizeId(quotedSender);
-    const isReplyToBot = Boolean(quotedMsgObj) && (
-      getContextInfo(msg)?.fromMe === true ||
-      (botNum && quotedSenderNum === botNum) ||
-      pendingSongRequests.has(quotedId)
-    );
-    if (isReplyToBot && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
-      const aiReply = await generateLunarAiReply(text, senderJid, chatId);
-      return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
-    }
-  }
-
-  if (!text.startsWith(".") && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
-    const t = String(text || "").trim();
-    const addressed = getMentionedJids(msg).length > 0 || String(text || "").includes("@") || /(?:^|\s)(?:يا\s*)?(?:لونار|lunar)(?:\s|$|[،.!?؟])/i.test(t);
-    if (addressed || !chatId.endsWith('@g.us')) {
-      const cleanPrompt = text.replace(/@[^\s]+/g, "").trim() || "مرحبا";
-      const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
-      return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
-    }
+  // الـ AI يرد على أي رسالة نصية طول ما الجلسة شغالة (بدون شرط منشن أو ريبلاي أو اسم لونار)
+  if (!text.startsWith(".") && text !== "1" && text !== "2" && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
+    const cleanPrompt = text.replace(/@[^\s]+/g, "").trim() || text.trim();
+    const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
+    return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
   }
 
   if (text === ".صور" || text.startsWith(".صور ")) {
@@ -2165,21 +2130,20 @@ async function handleIncomingMessage(sock, msg) {
     return void await handleLunarImagesCommand(sock, chatId, msg, imgQuery);
   }
 
-  if (text === ".منيو") {
+  if (text === ".اوامر" || text === ".أوامر") {
     await reactWithEmoji(sock, chatId, msg, '📜');
-    const menuToSend = currentMode === 'basic' ? BASIC_MODE_MENU : NEW_LUNAR_MENU;
     const imgBuf = getStrictMoonBuffer();
     if (imgBuf) {
-      return void await safeSend(sock, chatId, { image: imgBuf, caption: menuToSend }, msg);
+      return void await safeSend(sock, chatId, { image: imgBuf, caption: NEW_LUNAR_MENU }, msg);
     }
-    return void await safeSend(sock, chatId, { text: menuToSend }, msg);
+    return void await safeSend(sock, chatId, { text: NEW_LUNAR_MENU }, msg);
   }
 
   if (text === '.اغنية' || text.startsWith('.اغنية')) {
-    if (currentMode === 'basic' || isGuild) await reactWithEmoji(sock, chatId, msg, '🎧');
+    if (isGuild) await reactWithEmoji(sock, chatId, msg, '🎧');
     const query = text.slice('.اغنية').trim();
     if (!query) {
-      if (currentMode === 'basic' || isGuild) await reactWithEmoji(sock, chatId, msg, '❌');
+      if (isGuild) await reactWithEmoji(sock, chatId, msg, '❌');
       return void await safeSend(sock, chatId, { text: NEW_LUNAR_MENU }, msg);
     }
     await safeSend(sock, chatId, { text: '*🌙جاري البحث عن الاغنية🌙*' }, msg);
@@ -2202,10 +2166,10 @@ async function handleIncomingMessage(sock, msg) {
         pendingSongRequests.set(sentCard.key.id, { chatId, info, createdAt: Date.now() });
         if (pendingSongRequests.size > 200) pendingSongRequests.delete(pendingSongRequests.keys().next().value);
       }
-      if (currentMode === 'basic' || isGuild) await reactWithEmoji(sock, chatId, msg, '✅');
+      if (isGuild) await reactWithEmoji(sock, chatId, msg, '✅');
     } catch (err) {
       console.log('SONG SEARCH ERROR:', err?.message || err);
-      if (currentMode === 'basic' || isGuild) await reactWithEmoji(sock, chatId, msg, '❌');
+      if (isGuild) await reactWithEmoji(sock, chatId, msg, '❌');
       await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على الاغنية🌙*' }, msg);
     }
     return;
@@ -2216,12 +2180,12 @@ async function handleIncomingMessage(sock, msg) {
 
     if (currentlyAi) {
       closeSwitchSession(chatId, senderJid);
-      if (currentMode === 'basic' || isGuild) await reactWithEmoji(sock, chatId, msg, '⏸');
+      await reactWithEmoji(sock, chatId, msg, '⏸');
       return void await safeSend(sock, chatId, { text: "*🌙تم الرجوع لمود البوت🌙*" }, msg);
     }
 
     openSwitchSession(chatId, senderJid);
-    if (currentMode === 'basic' || isGuild) await reactWithEmoji(sock, chatId, msg, '▶️');
+    await reactWithEmoji(sock, chatId, msg, '▶️');
     return void await safeSend(sock, chatId, { text: "_*🌙تم التبديل لمود Lunar-AI🌙*_" }, msg);
   }
 
@@ -2357,9 +2321,6 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount.toString()} من الأدمن🌙*` }, msg);
   }
 
-  // =====================================================
-  // =               امر صورة بوت                        =
-  // =====================================================
   if (text === '.صورة بوت') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     await reactWithEmoji(sock, chatId, msg, '🌙');
@@ -2704,25 +2665,6 @@ async function startBot() {
       } else if (connection === 'open') {
         isStarting = false;
         console.log('CONNECTED');
-        if (!startupModePromptSent) {
-          startupModePromptSent = true;
-          const dmTargets = [...new Set([
-            sock.user?.lid,
-            sock.user?.id ? `${normalizeId(sock.user.id)}@s.whatsapp.net` : null,
-            OWNER_DM_JID
-          ].filter(Boolean))];
-          for (const targetJid of dmTargets) {
-            try {
-              const sentPrompt = await sock.sendMessage(targetJid, {
-                text: "*🌙اختر مود من الاثنين🌙*\n*🌙النقابة/الاساسي🌙*"
-              });
-              if (sentPrompt?.key?.id) {
-                startupModePromptId = sentPrompt.key.id;
-                break;
-              }
-            } catch (_) {}
-          }
-        }
       }
     });
 
