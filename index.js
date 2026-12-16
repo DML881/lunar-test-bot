@@ -84,6 +84,7 @@ const MEDIA_TEMP_DIR = path.join(BASE_DIR, 'temp_songs');
 // =====================================================
 const PRIMARY_VIDEO_NAMES = new Set(['ss.mp4', 'ss2.mp4', 'ss3.mp4']);
 const BLOCKED_VIDEO_NAMES = new Set(['test_circle.mp4']);
+const MAX_TST_VIDEO_BYTES = 8 * 1024 * 1024;
 
 const TST_VIDEO_NAMES = [
   'AB.mp4', 'AK.mp4', 'AK2.mp4', 'AS.mp4', 'B1.mp4', 'B2.mp4', 'B3.mp4',
@@ -114,13 +115,13 @@ function getTstFolderCandidates() {
   ];
 }
 
-function getValidMediaBuffer(filePath, minBytes = 1024) {
+function getValidMediaBuffer(filePath, minBytes = 1024, maxBytes = Infinity) {
   try {
     if (!filePath || !fs.existsSync(filePath)) return null;
     const base = path.basename(filePath).toLowerCase();
     if (BLOCKED_VIDEO_NAMES.has(base)) return null;
     const st = fs.statSync(filePath);
-    if (!st.isFile() || st.size < minBytes) return null;
+    if (!st.isFile() || st.size < minBytes || st.size > maxBytes) return null;
     return fs.readFileSync(filePath);
   } catch (_) {
     return null;
@@ -161,10 +162,10 @@ function getSukunaReplacementBuffer() {
   const folders = getTstFolderCandidates();
   for (const dir of folders) {
     const p1 = path.join(dir, 'Sukunaedit.mp4');
-    const b1 = getValidMediaBuffer(p1, 1024);
+    const b1 = getValidMediaBuffer(p1, 1024, MAX_TST_VIDEO_BYTES);
     if (b1) return { buf: b1, name: 'Sukunaedit.mp4', folder: dir };
     const p2 = path.join(dir, 'Sukunaedit2.mp4');
-    const b2 = getValidMediaBuffer(p2, 1024);
+    const b2 = getValidMediaBuffer(p2, 1024, MAX_TST_VIDEO_BYTES);
     if (b2) return { buf: b2, name: 'Sukunaedit2.mp4', folder: dir };
   }
   return null;
@@ -227,7 +228,7 @@ function pickWeightedTstVideoBuffer(chatId = null) {
   if (pool.length > 0) {
     const validPool = [];
     for (const item of pool) {
-      const buf = getValidMediaBuffer(item.filePath, 1024);
+      const buf = getValidMediaBuffer(item.filePath, 1024, MAX_TST_VIDEO_BYTES);
       if (buf) validPool.push({ ...item, buf });
     }
     if (validPool.length > 0) {
@@ -312,6 +313,7 @@ const GROUP_META_CACHE_TTL_MS = 30 * 1000;
 const activeGames = new Map();
 const pendingSongRequests = new Map();
 const processedIds = new Set();
+const botSentMsgIds = new Set();
 const chatModerators = new Map();
 const knownAdminIds = new Set();
 const mutedChats = new Map();
@@ -1853,7 +1855,10 @@ function getMessageText(msg) {
   return "";
 }
 
-function isBotOwnReply(text) {
+function isBotOwnReply(msg, text) {
+  if (msg?.key?.id && botSentMsgIds.has(msg.key.id)) {
+    return true;
+  }
   const t = String(text || "").trim();
   if (!t) return true;
   if (t.startsWith(".")) return false;
@@ -1868,7 +1873,15 @@ function isBotOwnReply(text) {
     t.includes("تم التبديل لمود Lunar-AI") ||
     t.includes("LUNAR MENU") ||
     t.includes("LUNAR MINIGAMES") ||
-    t.includes("تم تفعيل مود")
+    t.includes("تم تفعيل مود") ||
+    t.includes("فكك الكلمة") ||
+    t.includes("ركب الكلمة") ||
+    t.includes("ما هو هذا العلم") ||
+    t.includes("اكتب الجملة") ||
+    t.includes("ما هي الاجابة") ||
+    t.includes("فاضل لك") ||
+    t.includes("لقد خسرت وانتهت فرصك") ||
+    t.includes("مبروك لقد فزت")
   ) {
     return true;
   }
@@ -1881,7 +1894,14 @@ async function safeSend(sock, jid, content, quoted) {
     if (txt.includes("هذا الأمر للأدمن فقط") && quoted && getAuthState(sock, quoted).ok) {
       return null;
     }
-    return await sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
+    const sent = await sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
+    if (sent?.key?.id) {
+      botSentMsgIds.add(sent.key.id);
+      if (botSentMsgIds.size > 1500) {
+        botSentMsgIds.delete(botSentMsgIds.values().next().value);
+      }
+    }
+    return sent;
   } catch (err) {
     const m = String(err?.message || err || "");
     if (!m.includes("bad-request")) console.log("SEND ERROR:", m);
@@ -2013,13 +2033,13 @@ async function handleIncomingMessage(sock, msg) {
   const msgId = msg.key.id;
   if (processedIds.has(msgId)) return;
   processedIds.add(msgId);
-  if (processedIds.size > 1000) processedIds.delete(processedIds.values().next().value);
+  if (processedIds.size > 1500) processedIds.delete(processedIds.values().next().value);
 
   const chatId = msg.key.remoteJid;
   if (!chatId || chatId.endsWith('@newsletter')) return;
 
   const text = getMessageText(msg);
-  if (!text || isBotOwnReply(text)) return;
+  if (!text || isBotOwnReply(msg, text)) return;
 
   const auth = getAuthState(sock, msg);
   const isFromMe = auth.isFromMe;
@@ -2080,10 +2100,15 @@ async function handleIncomingMessage(sock, msg) {
     await safeSend(sock, chatId, { text: '_*🌙Lunar Connected🌙*_' }, msg);
     const picked = pickWeightedTstVideoBuffer(chatId);
     if (picked?.buf) {
-      console.log("[TST_VIDEO_NOTE]", { chatId, file: picked.name, folder: picked.folder });
-      return void await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
+      console.log("[TST_VIDEO_NOTE]", { chatId, file: picked.name, size: picked.buf.length });
+      sock.sendMessage(chatId, { video: picked.buf, ptv: true }, { quoted: msg })
+        .then((sent) => {
+          if (sent?.key?.id) botSentMsgIds.add(sent.key.id);
+        })
+        .catch((err) => console.log("[TST_VIDEO_ERR]", err?.message || err));
+      return;
     }
-    return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات في مجلد TstCMDLB أو Sukunaedit.mp4🌙*' }, msg);
+    return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات مناسبة في TstCMDLB🌙*' }, msg);
   }
 
   if (text && await handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe)) {
