@@ -78,6 +78,7 @@ const TEMP_DATA_FILE = path.join(BASE_DIR, 'bot_data.json.tmp');
 const BACKUP_DATA_FILE = path.join(BASE_DIR, 'bot_data.backup.json');
 const AVATARS_DIR = path.join(BASE_DIR, 'avatars');
 const MEDIA_TEMP_DIR = path.join(BASE_DIR, 'temp_songs');
+const DELETED_LOG_FILE = path.join(BASE_DIR, 'deleted_messages.json');
 
 // =====================================================
 // =               قائمة فيديوهات TstCMDLB              =
@@ -324,6 +325,117 @@ const activeSwitchSessions = new Map();
 const activeSecretSessions = new Map();
 const groupMetaCache = new Map();
 
+// =====================================================
+// =               حالة الأوامر السرية الـ 14             =
+// =====================================================
+const globalWinLockedChats = new Map();
+const antiLinkChats = new Map();
+const messageHistoryStore = new Map();
+const deletedMessagesStore = new Map();
+
+function loadDeletedMessagesFromDisk() {
+  try {
+    if (!fs.existsSync(DELETED_LOG_FILE)) return;
+    const raw = fs.readFileSync(DELETED_LOG_FILE, 'utf8');
+    if (!raw || !raw.trim()) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      for (const [chatId, list] of Object.entries(parsed)) {
+        if (Array.isArray(list)) {
+          deletedMessagesStore.set(chatId, list.slice(-100));
+        }
+      }
+    }
+  } catch (_) {}
+}
+
+function saveDeletedMessagesToDisk() {
+  try {
+    const obj = {};
+    for (const [chatId, list] of deletedMessagesStore.entries()) {
+      obj[chatId] = Array.isArray(list) ? list.slice(-100) : [];
+    }
+    fs.writeFileSync(DELETED_LOG_FILE, JSON.stringify(obj, null, 2), 'utf8');
+  } catch (_) {}
+}
+
+loadDeletedMessagesFromDisk();
+
+function isGlobalWinLocked(chatId) {
+  return Boolean(globalWinLockedChats.get(chatId));
+}
+
+function setGlobalWinLocked(chatId, locked) {
+  globalWinLockedChats.set(chatId, Boolean(locked));
+}
+
+function isAntiLinkEnabled(chatId) {
+  return Boolean(antiLinkChats.get(chatId));
+}
+
+function setAntiLinkEnabled(chatId, enabled) {
+  antiLinkChats.set(chatId, Boolean(enabled));
+}
+
+function recordIncomingMessageForDeleteLog(chatId, msg, text) {
+  if (!chatId || !msg?.key?.id) return;
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return;
+  if (!messageHistoryStore.has(chatId)) {
+    messageHistoryStore.set(chatId, new Map());
+  }
+  const chatMap = messageHistoryStore.get(chatId);
+  chatMap.set(msg.key.id, {
+    id: msg.key.id,
+    text: cleanText,
+    sender: getPrimarySenderJid(msg),
+    ts: Date.now()
+  });
+  if (chatMap.size > 400) {
+    const oldestKey = chatMap.keys().next().value;
+    chatMap.delete(oldestKey);
+  }
+}
+
+function recordDeletedMessage(chatId, targetMsgId, fallbackText = null) {
+  if (!chatId) return;
+  const chatMap = messageHistoryStore.get(chatId);
+  const found = targetMsgId && chatMap ? chatMap.get(targetMsgId) : null;
+  const finalText = String(found?.text || fallbackText || '').trim();
+  if (!finalText) return;
+
+  if (!deletedMessagesStore.has(chatId)) {
+    deletedMessagesStore.set(chatId, []);
+  }
+  const list = deletedMessagesStore.get(chatId);
+  list.push({
+    text: finalText,
+    ts: Date.now()
+  });
+  if (list.length > 100) {
+    deletedMessagesStore.set(chatId, list.slice(-100));
+  }
+  saveDeletedMessagesToDisk();
+}
+
+function containsLinkInText(rawText) {
+  const s = String(rawText || '');
+  return /(?:https?:\/\/|www\.|chat\.whatsapp\.com\/|whatsapp\.com\/channel\/|t\.me\/|telegram\.me\/|discord\.gg\/|youtu\.be\/|youtube\.com\/|instagram\.com\/|tiktok\.com\/|facebook\.com\/|fb\.watch\/|x\.com\/|twitter\.com\/)/i.test(s);
+}
+
+function extractMentionedOrSenderTarget(msg, fallbackSenderJid) {
+  const mentioned = getMentionedJids(msg);
+  if (mentioned && mentioned.length > 0) return mentioned[0];
+  return fallbackSenderJid;
+}
+
+function extractNumberBeforeMention(rawText, prefix) {
+  const withoutCmd = String(rawText || '').slice(prefix.length);
+  const withoutMentions = withoutCmd.replace(/@[0-9]+/g, ' ').trim();
+  const num = parsePositiveBigInt(withoutMentions);
+  return num ? Number(num) : null;
+}
+
 async function getCachedGroupMetadata(sock, chatId) {
   if (!chatId || !chatId.endsWith('@g.us') || !sock?.groupMetadata) return null;
   const now = Date.now();
@@ -472,7 +584,7 @@ function loadPersistentData() {
       authorized: true
     },
     secretConfig: {
-      password: typeof sec.password === 'string' && sec.password.trim() ? sec.password : null,
+      password: typeof sec.password === 'string' && sec.password.trim() ? sec.password.trim() : null,
       overrides: sec.overrides && typeof sec.overrides === 'object' ? sec.overrides : {},
       customQuestions: Array.isArray(sec.customQuestions) ? sec.customQuestions : []
     }
@@ -853,6 +965,22 @@ function getContextInfo(msg) {
   return m ? (m.extendedTextMessage?.contextInfo || m.imageMessage?.contextInfo || null) : null;
 }
 function getQuotedStanzaId(msg) { return getContextInfo(msg)?.stanzaId || null; }
+function getQuotedMessageObject(msg) {
+  return unwrapMessage(getContextInfo(msg)?.quotedMessage) || null;
+}
+function getQuotedAudioMessage(msg) {
+  const quoted = getQuotedMessageObject(msg);
+  return quoted?.audioMessage || null;
+}
+function getQuotedTextFromMessage(msg) {
+  const quoted = getQuotedMessageObject(msg);
+  if (!quoted) return '';
+  if (typeof quoted.conversation === 'string') return quoted.conversation.trim();
+  if (typeof quoted.extendedTextMessage?.text === 'string') return quoted.extendedTextMessage.text.trim();
+  if (typeof quoted.imageMessage?.caption === 'string') return quoted.imageMessage.caption.trim();
+  if (typeof quoted.videoMessage?.caption === 'string') return quoted.videoMessage.caption.trim();
+  return '';
+}
 function getMentionedJids(msg) {
   const ctx = getContextInfo(msg);
   return Array.isArray(ctx?.mentionedJid) && ctx.mentionedJid.length > 0 ? ctx.mentionedJid : [];
@@ -899,6 +1027,7 @@ function canPlayGamesInChat(chatId, msg, isFromMe, sock) {
   return true;
 }
 function shouldCountWinForSender(chatId, msg, isFromMe, sock) {
+  if (isGlobalWinLocked(chatId)) return false;
   if (isFromMe || isAuthorizedMod(chatId, msg, sock)) {
     return isAdminWinEnabled(chatId);
   }
@@ -1525,7 +1654,105 @@ async function checkAndHandleGameWinner(sock, chatId, msg, senderJid, rawText, i
     await safeSend(sock, chatId, { text: `${WIN_MESSAGE}\n*🌙الإجابة: ${displayAnswer}🌙*` }, msg);
   }
   return true;
+}
+
+// =====================================================
+// =               دوال الصوت والنص للأوامر السرية      =
+// =====================================================
+async function transcribeAudioBufferToText(audioBuf, mimetype = 'audio/ogg') {
+  if (!audioBuf || !Buffer.isBuffer(audioBuf) || audioBuf.length < 50) return null;
+
+  const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
+  if (apiKey) {
+    try {
+      const cleanMime = String(mimetype || 'audio/ogg').split(';')[0].trim() || 'audio/ogg';
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      const res = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey),
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{
+              role: 'user',
+              parts: [
+                { text: 'فرّغ الكلام المنطوق في هذا المقطع الصوتي بدقة وأعد النص فقط بدون أي إضافات.' },
+                { inlineData: { mimeType: cleanMime, data: audioBuf.toString('base64') } }
+              ]
+            }]
+          }),
+          signal: controller.signal
+        }
+      );
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        const transcript = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('').trim();
+        if (transcript) return transcript;
+      }
+    } catch (_) {}
   }
+
+  const stamp = Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  const inFile = path.join(MEDIA_TEMP_DIR, stamp + '_in.ogg');
+  const wavFile = path.join(MEDIA_TEMP_DIR, stamp + '_out.wav');
+  try {
+    fs.writeFileSync(inFile, audioBuf);
+    await runCommand('ffmpeg', ['-y', '-i', inFile, '-ar', '16000', '-ac', '1', wavFile], 20000);
+    const out = await runCommand('whisper', [wavFile, '--language', 'Arabic', '--output_format', 'txt', '--output_dir', MEDIA_TEMP_DIR], 45000).catch(() => '');
+    const txtPath = wavFile.replace(/\.wav$/i, '.txt');
+    let resultText = '';
+    if (fs.existsSync(txtPath)) {
+      resultText = fs.readFileSync(txtPath, 'utf8').trim();
+      try { fs.unlinkSync(txtPath); } catch (_) {}
+    } else if (out) {
+      resultText = String(out).trim();
+    }
+    return resultText || null;
+  } catch (_) {
+    return null;
+  } finally {
+    try { if (fs.existsSync(inFile)) fs.unlinkSync(inFile); } catch (_) {}
+    try { if (fs.existsSync(wavFile)) fs.unlinkSync(wavFile); } catch (_) {}
+  }
+}
+
+async function synthesizeTextToSpeechBuffer(textToSpeak) {
+  const cleanText = String(textToSpeak || '').trim();
+  if (!cleanText) return null;
+
+  const stamp = Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  const outMp3 = path.join(MEDIA_TEMP_DIR, stamp + '_tts.mp3');
+
+  try {
+    const escapedText = cleanText.replace(/'/g, "'\\''");
+    await runCommand('sh', ['-c', `gtts-cli '${escapedText}' --lang ar --output '${outMp3}'`], 25000);
+    if (fs.existsSync(outMp3) && fs.statSync(outMp3).size > 100) {
+      const buf = fs.readFileSync(outMp3);
+      try { fs.unlinkSync(outMp3); } catch (_) {}
+      return { buf, mimetype: 'audio/mpeg' };
+    }
+  } catch (_) {}
+
+  try {
+    const url = 'https://translate.google.com/translate_tts?ie=UTF-8&q=' + encodeURIComponent(cleanText.slice(0, 200)) + '&tl=ar&client=tw-ob';
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(12000)
+    });
+    if (res.ok) {
+      const ab = await res.arrayBuffer();
+      const buf = Buffer.from(ab);
+      if (buf.length > 100) {
+        return { buf, mimetype: 'audio/mpeg' };
+      }
+    }
+  } catch (_) {}
+
+  try { if (fs.existsSync(outMp3)) fs.unlinkSync(outMp3); } catch (_) {}
+  return null;
+}
 
 // =====================================================
 // =               اوامر المؤسس                          =
@@ -1750,7 +1977,9 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
       : [];
     const lines = [
       '*🌙Lunar Deleted🌙*',
-      ...list.map((item) => `*🌙${String(item?.text || '').replace(/\*/g, '')}🌙*`),
+      ...(list.length
+        ? list.map((item) => `*🌙${String(item?.text || '').replace(/\*/g, '')}🌙*`)
+        : ['*🌙لا توجد رسائل محذوفة مسجلة بعد🌙*']),
       '*🌙Lunar Deleted🌙*'
     ];
     await safeSend(sock, chatId, { text: lines.join('\n') }, msg);
@@ -1776,7 +2005,7 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
         for await (const chunk of stream) chunks.push(chunk);
         const transcript = await transcribeAudioBufferToText(Buffer.concat(chunks), audioObj.mimetype);
         if (!transcript) {
-          await safeSend(sock, chatId, { text: '*🌙تعذر تفريغ الصوت إلى نص حالياً🌙*' }, msg);
+          await safeSend(sock, chatId, { text: '*🌙تعذر تفريغ الصوت إلى نص حالياً (تأكد من إعداد GEMINI_API_KEY أو whisper)🌙*' }, msg);
           return true;
         }
         await safeSend(sock, chatId, { text: `*🌙${transcript}🌙*` }, msg);
@@ -1803,7 +2032,7 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-    // 11. ملف
+  // 11. ملف
   if (t === '.ملف' || t.startsWith('.ملف ')) {
     const fileName = t.slice('.ملف'.length).trim();
     const targetPath = resolveSecretRepoFilePath(fileName);
@@ -1919,7 +2148,7 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
   if (text.startsWith('.تعيين باس')) {
     const newPass = text.slice('.تعيين باس'.length).trim();
     if (!newPass) {
-      await safeSend(sock, chatId, { text: '*⚠️اكتب الباس بعد الأمر، مثال: .تعيين باس البتنجان اخد البرجر في حتة تانية⚠️*' }, msg);
+      await safeSend(sock, chatId, { text: '*⚠️اكتب الباس بعد الأمر، مثال: .تعيين باس 1234⚠️*' }, msg);
       return true;
     }
     if (!db.secretConfig || typeof db.secretConfig !== 'object') {
@@ -2139,6 +2368,9 @@ function getMessageText(msg) {
   if (typeof m.extendedTextMessage?.text === "string") return m.extendedTextMessage.text.trim();
   if (typeof m.imageMessage?.caption === "string") return m.imageMessage.caption.trim();
   if (typeof m.videoMessage?.caption === "string") return m.videoMessage.caption.trim();
+  if (m.protocolMessage?.type === 0 && m.protocolMessage?.key?.id) {
+    return `__DELETE__::${m.protocolMessage.key.id}`;
+  }
   return "";
 }
 
@@ -2326,7 +2558,17 @@ async function handleIncomingMessage(sock, msg) {
   if (!chatId || chatId.endsWith('@newsletter')) return;
 
   const text = getMessageText(msg);
-  if (!text || isBotOwnReply(msg, text)) return;
+  if (!text) return;
+
+  if (text.startsWith("__DELETE__::")) {
+    const deletedTargetId = text.slice("__DELETE__::".length).trim();
+    recordDeletedMessage(chatId, deletedTargetId);
+    return;
+  }
+
+  recordIncomingMessageForDeleteLog(chatId, msg, text);
+
+  if (isBotOwnReply(msg, text)) return;
 
   const auth = getAuthState(sock, msg);
   const isFromMe = auth.isFromMe;
@@ -2334,6 +2576,20 @@ async function handleIncomingMessage(sock, msg) {
   const isStrictAdmin = await isStrictThreeAdmin(sock, chatId, msg);
   const currentMode = getStrictConfiguredMode(chatId);
   const isGuild = currentMode === 'guild';
+
+  if (isAntiLinkEnabled(chatId) && !isStrictAdmin && containsLinkInText(text)) {
+    try {
+      await sock.sendMessage(chatId, {
+        delete: {
+          remoteJid: msg.key.remoteJid || chatId,
+          fromMe: Boolean(msg.key.fromMe),
+          id: msg.key.id,
+          ...(msg.key.participant ? { participant: msg.key.participant } : {})
+        }
+      });
+    } catch (_) {}
+    return;
+  }
 
   if (text === '.تشغيل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
@@ -2387,12 +2643,7 @@ async function handleIncomingMessage(sock, msg) {
     await safeSend(sock, chatId, { text: '_*🌙Lunar Connected🌙*_' }, msg);
     const picked = pickWeightedTstVideoBuffer(chatId);
     if (picked?.buf) {
-      console.log("[TST_VIDEO_NOTE]", { chatId, file: picked.name, size: picked.buf.length });
-      sock.sendMessage(chatId, { video: picked.buf, ptv: true }, { quoted: msg })
-        .then((sent) => {
-          if (sent?.key?.id) botSentMsgIds.add(sent.key.id);
-        })
-        .catch((err) => console.log("[TST_VIDEO_ERR]", err?.message || err));
+      await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
       return;
     }
     return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات مناسبة في TstCMDLB🌙*' }, msg);
