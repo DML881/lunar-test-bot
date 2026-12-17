@@ -1825,12 +1825,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     }
     return true;
   }
-  
-    await reactWithEmoji(sock, chatId, msg, '⚠️');
-    const fileContent = fs.readFileSync(targetPath, 'utf8');
-    await safeSend(sock, chatId, { text: fileContent }, msg);
-    return true;
-  }
 
   // 12. اضافة ملف
   if (t === '.اضافة ملف' || t.startsWith('.اضافة ملف ')) {
