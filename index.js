@@ -1547,6 +1547,16 @@ const SECRET_COMMANDS_LIST = [
   "*⚠️تعديل ملف⚠️*"
 ].join("\n");
 
+function resolveSecretRepoFilePath(requestedName) {
+  const clean = String(requestedName || '').trim().replace(/^["']|["']$/g, '');
+  if (!clean) return null;
+  const resolved = path.resolve(BASE_DIR, clean);
+  if (!resolved.startsWith(BASE_DIR + path.sep) && resolved !== BASE_DIR) {
+    return null;
+  }
+  return resolved;
+}
+
 function getSecretSessionKey(chatId, senderJid) {
   return `${chatId}::${normalizeId(senderJid) || senderJid}`;
 }
@@ -1642,7 +1652,242 @@ async function sendSecretCommandsList(sock, chatId, msg) {
   return await safeSend(sock, chatId, { text: SECRET_COMMANDS_LIST }, msg);
 }
 
+async function executeSecretSuiteAction(sock, chatId, msg, text) {
+  const t = String(text || '').trim();
+  const senderJid = msg?.key?.fromMe ? (sock.user?.id || getPrimarySenderJid(msg)) : getPrimarySenderJid(msg);
+
+  // 1. قفل الفوز
+  if (t === '.قفل الفوز') {
+    await reactWithEmoji(sock, chatId, msg, '🔒');
+    setGlobalWinLocked(chatId, true);
+    setAdminWinEnabled(chatId, false);
+    await safeSend(sock, chatId, { text: '*🌙تم قفل احتساب الفوز للكل🌙*' }, msg);
+    return true;
+  }
+
+  // 2. فتح الفوز
+  if (t === '.فتح الفوز') {
+    await reactWithEmoji(sock, chatId, msg, '🔓');
+    setGlobalWinLocked(chatId, false);
+    setAdminWinEnabled(chatId, true);
+    await safeSend(sock, chatId, { text: '*🌙تم فتح احتساب الفوز للكل🌙*' }, msg);
+    return true;
+  }
+
+  // 3. اضافة فوز
+  if (t === '.اضافة فوز' || t.startsWith('.اضافة فوز ')) {
+    await reactWithEmoji(sock, chatId, msg, '🏆');
+    const amount = extractNumberBeforeMention(t, '.اضافة فوز') ?? 1;
+    const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
+    const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
+    const prof = getUserProfile(targetJid);
+    prof.wins = Number(prof.wins || 0) + amount;
+    savePersistentData();
+    await safeSend(sock, chatId, { text: `*🌙تم اضافة فوز ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    return true;
+  }
+
+  // 4. خصم فوز
+  if (t === '.خصم فوز' || t.startsWith('.خصم فوز ')) {
+    await reactWithEmoji(sock, chatId, msg, '🏆');
+    const amount = extractNumberBeforeMention(t, '.خصم فوز') ?? 1;
+    const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
+    const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
+    const prof = getUserProfile(targetJid);
+    prof.wins = Math.max(0, Number(prof.wins || 0) - amount);
+    savePersistentData();
+    await safeSend(sock, chatId, { text: `*🌙تم خصم فوز من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    return true;
+  }
+
+  // 5. اضافة ستريك
+  if (t === '.اضافة ستريك' || t.startsWith('.اضافة ستريك ')) {
+    await reactWithEmoji(sock, chatId, msg, '🔥');
+    const amount = extractNumberBeforeMention(t, '.اضافة ستريك') ?? 1;
+    const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
+    const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
+    const prof = getUserProfile(targetJid);
+    prof.streak = Number(prof.streak || 0) + amount;
+    savePersistentData();
+    await safeSend(sock, chatId, { text: `*🌙تم اضافة ستريك ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    return true;
+  }
+
+  // 6. خصم ستريك
+  if (t === '.خصم ستريك' || t.startsWith('.خصم ستريك ')) {
+    await reactWithEmoji(sock, chatId, msg, '🔥');
+    const amount = extractNumberBeforeMention(t, '.خصم ستريك') ?? 1;
+    const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
+    const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
+    const prof = getUserProfile(targetJid);
+    prof.streak = Math.max(0, Number(prof.streak || 0) - amount);
+    savePersistentData();
+    await safeSend(sock, chatId, { text: `*🌙تم خصم ستريك من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    return true;
+  }
+
+  // 7. تفعيل مانع روابط
+  if (t === '.تفعيل مانع روابط') {
+    await reactWithEmoji(sock, chatId, msg, '⛓️');
+    setAntiLinkEnabled(chatId, true);
+    await safeSend(sock, chatId, { text: '*🌙تم تفعيل مانع الروابط🌙*' }, msg);
+    return true;
+  }
+
+  // 8. ايقاف مانع الروابط
+  if (t === '.ايقاف مانع الروابط') {
+    await reactWithEmoji(sock, chatId, msg, '⛓️‍💥');
+    setAntiLinkEnabled(chatId, false);
+    await safeSend(sock, chatId, { text: '*🌙تم ايقاف مانع الروابط🌙*' }, msg);
+    return true;
+  }
+
+  // 9. المحذوفات
+  if (t === '.المحذوفات') {
+    await reactWithEmoji(sock, chatId, msg, '🗑');
+    const list = Array.isArray(deletedMessagesStore.get(chatId))
+      ? deletedMessagesStore.get(chatId).slice(-100)
+      : [];
+    const lines = [
+      '*🌙Lunar Deleted🌙*',
+      ...list.map((item) => `*🌙${String(item?.text || '').replace(/\*/g, '')}🌙*`),
+      '*🌙Lunar Deleted🌙*'
+    ];
+    await safeSend(sock, chatId, { text: lines.join('\n') }, msg);
+    return true;
+  }
+
+  // 10. تحويل
+  if (t === '.تحويل' || t.startsWith('.تحويل ')) {
+    await reactWithEmoji(sock, chatId, msg, '🔄');
+    const arg = t.slice('.تحويل'.length).trim();
+    const quotedAudio = getQuotedAudioMessage(msg);
+    const quotedTxt = getQuotedTextFromMessage(msg);
+
+    if (quotedAudio || arg === 'صوت' || arg.startsWith('صوت')) {
+      const audioObj = quotedAudio || (unwrapMessage(msg?.message)?.audioMessage || null);
+      if (!audioObj) {
+        await safeSend(sock, chatId, { text: '*🌙قم بالرد على رسالة صوتية (فويس) لتحويلها إلى نص🌙*' }, msg);
+        return true;
+      }
+      try {
+        const stream = await downloadContentFromMessage(audioObj, 'audio');
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        const transcript = await transcribeAudioBufferToText(Buffer.concat(chunks), audioObj.mimetype);
+        if (!transcript) {
+          await safeSend(sock, chatId, { text: '*🌙تعذر تفريغ الصوت إلى نص حالياً🌙*' }, msg);
+          return true;
+        }
+        await safeSend(sock, chatId, { text: `*🌙${transcript}🌙*` }, msg);
+        await safeSend(sock, chatId, { text: '*🌙تم تحويل ال[صوت] الى [نص]🌙*' }, msg);
+      } catch (_) {
+        await safeSend(sock, chatId, { text: '*🌙تعذر تفريغ الصوت إلى نص حالياً🌙*' }, msg);
+      }
+      return true;
+    }
+
+    const textToConvert = (arg && arg !== 'نص' ? arg.replace(/^نص\s*/i, '').trim() : '') || quotedTxt;
+    if (!textToConvert) {
+      await safeSend(sock, chatId, { text: '*🌙اكتب النص بعد .تحويل أو رد على نص لتحويله إلى فويس🌙*' }, msg);
+      return true;
+    }
+
+    const tts = await synthesizeTextToSpeechBuffer(textToConvert);
+    if (!tts?.buf) {
+      await safeSend(sock, chatId, { text: '*🌙تعذر تحويل النص إلى صوت حالياً🌙*' }, msg);
+      return true;
+    }
+    await safeSend(sock, chatId, { audio: tts.buf, mimetype: tts.mimetype, ptt: true }, msg);
+    await safeSend(sock, chatId, { text: '*🌙تم تحويل ال[نص] الى [صوت]🌙*' }, msg);
+    return true;
+  }
+
+  // 11. ملف
+  if (t === '.ملف' || t.startsWith('.ملف ')) {
+    const fileName = t.slice('.ملف'.length).trim();
+    const targetPath = resolveSecretRepoFilePath(fileName);
+    if (!fileName || !targetPath || !fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg);
+      return true;
+    }
+    await reactWithEmoji(sock, chatId, msg, '⚠️');
+    const fileContent = fs.readFileSync(targetPath, 'utf8');
+    await safeSend(sock, chatId, { text: fileContent }, msg);
+    return true;
+  }
+
+  // 12. اضافة ملف
+  if (t === '.اضافة ملف' || t.startsWith('.اضافة ملف ')) {
+    await reactWithEmoji(sock, chatId, msg, '⚠️');
+    const rest = t.slice('.اضافة ملف'.length).trim();
+    if (!rest) {
+      await safeSend(sock, chatId, { text: '*🌙اكتب اسم الملف بعد الأمر، مثال: .اضافة ملف test.txt🌙*' }, msg);
+      return true;
+    }
+    const parts = rest.split(/\s+/);
+    const fileName = parts[0];
+    const initialContent = rest.slice(fileName.length).replace(/^\s+/, '');
+    const targetPath = resolveSecretRepoFilePath(fileName);
+    if (!targetPath) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg);
+      return true;
+    }
+    const dir = path.dirname(targetPath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(targetPath, initialContent, 'utf8');
+    await safeSend(sock, chatId, { text: '*🌙تم اضافة الملف بنجاح🌙*' }, msg);
+    return true;
+  }
+
+  // 13. ازالة ملف
+  if (t === '.ازالة ملف' || t.startsWith('.ازالة ملف ')) {
+    const fileName = t.slice('.ازالة ملف'.length).trim();
+    const targetPath = resolveSecretRepoFilePath(fileName);
+    if (!fileName || !targetPath || !fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg);
+      return true;
+    }
+    await reactWithEmoji(sock, chatId, msg, '⚠️');
+    fs.unlinkSync(targetPath);
+    await safeSend(sock, chatId, { text: '*🌙تم حذف الملف بنجاح🌙*' }, msg);
+    return true;
+  }
+
+  // 14. تعديل ملف
+  if (t === '.تعديل ملف' || t.startsWith('.تعديل ملف ')) {
+    const body = t.slice('.تعديل ملف'.length).trim();
+    const sepMatch = body.match(/^(\S+)\s+(?:الى|إلى)\s+([\s\S]+)$/);
+    if (!sepMatch) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙الصيغة: .تعديل ملف [اسم الملف] الى [المحتوى]🌙*' }, msg);
+      return true;
+    }
+    const fileName = sepMatch[1].trim();
+    const newContent = sepMatch[2];
+    const targetPath = resolveSecretRepoFilePath(fileName);
+    if (!targetPath || !fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg);
+      return true;
+    }
+    await reactWithEmoji(sock, chatId, msg, '⚠️');
+    fs.writeFileSync(targetPath, newContent, 'utf8');
+    await safeSend(sock, chatId, { text: '*🌙تم تعديل الملف بنجاح🌙*' }, msg);
+    return true;
+  }
+
+  return false;
+}
+
 async function handleFounderSecretCommands(sock, chatId, msg, text) {
+  if (await executeSecretSuiteAction(sock, chatId, msg, text)) {
+    return true;
+  }
+
   const isSecretCmd =
     text === '.سيكرت' ||
     text === '.سكريت' ||
