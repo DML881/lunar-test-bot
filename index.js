@@ -1803,7 +1803,7 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 11. ملف
+    // 11. ملف
   if (t === '.ملف' || t.startsWith('.ملف ')) {
     const fileName = t.slice('.ملف'.length).trim();
     const targetPath = resolveSecretRepoFilePath(fileName);
@@ -1812,6 +1812,20 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
       await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg);
       return true;
     }
+    await reactWithEmoji(sock, chatId, msg, '⚠️');
+    const fileBuf = fs.readFileSync(targetPath);
+    if (fileBuf.length > 15000) {
+      await safeSend(sock, chatId, {
+        document: fileBuf,
+        fileName: path.basename(targetPath),
+        mimetype: 'text/javascript'
+      }, msg);
+    } else {
+      await safeSend(sock, chatId, { text: fileBuf.toString('utf8') }, msg);
+    }
+    return true;
+  }
+  
     await reactWithEmoji(sock, chatId, msg, '⚠️');
     const fileContent = fs.readFileSync(targetPath, 'utf8');
     await safeSend(sock, chatId, { text: fileContent }, msg);
