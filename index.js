@@ -1,4 +1,4 @@
-here// LUNAR_SAFE_PROCESS_GUARD
+// LUNAR_SAFE_PROCESS_GUARD
 process.on("unhandledRejection", (e) => {
   const m = String(e?.message || e || "");
   if (m.includes("MessageCounterError") || m.includes("bad-request")) return;
