@@ -1,4 +1,4 @@
-// LUNAR_SAFE_PROCESS_GUARD
+here// LUNAR_SAFE_PROCESS_GUARD
 process.on("unhandledRejection", (e) => {
   const m = String(e?.message || e || "");
   if (m.includes("MessageCounterError") || m.includes("bad-request")) return;
@@ -549,6 +549,8 @@ function loadPersistentData() {
     adminBalance: '0',
     modes: {},
     modeControl: { activeMode: 'guild', authorized: true },
+    extraFounders: [],
+    extraAdmins: [],
     secretConfig: {
       password: null,
       overrides: {},
@@ -583,6 +585,12 @@ function loadPersistentData() {
       activeMode: 'guild',
       authorized: true
     },
+    extraFounders: Array.isArray(source.extraFounders)
+      ? [...new Set(source.extraFounders.map(normalizeDigits).filter(Boolean))]
+      : [],
+    extraAdmins: Array.isArray(source.extraAdmins)
+      ? [...new Set(source.extraAdmins.map(normalizeDigits).filter(Boolean))]
+      : [],
     secretConfig: {
       password: typeof sec.password === 'string' && sec.password.trim() ? sec.password.trim() : null,
       overrides: sec.overrides && typeof sec.overrides === 'object' ? sec.overrides : {},
@@ -592,6 +600,8 @@ function loadPersistentData() {
 }
 
 const db = loadPersistentData();
+if (!Array.isArray(db.extraFounders)) db.extraFounders = [];
+if (!Array.isArray(db.extraAdmins)) db.extraAdmins = [];
 if (!db.secretConfig || typeof db.secretConfig !== 'object') {
   db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
 }
@@ -891,16 +901,19 @@ function getPrimarySenderJid(msg) {
 
 function isFounderSender(sock, msg) {
   if (msg?.key?.fromMe) return true;
+  const dynamicFounders = new Set(Array.isArray(db.extraFounders) ? db.extraFounders : []);
   const candidates = getSenderCandidates(msg, sock);
   for (const id of candidates) {
     const num = normalizeId(id);
-    if (num === FOUNDER_ID || id === FOUNDER_ID) return true;
+    if (num === FOUNDER_ID || id === FOUNDER_ID || (num && dynamicFounders.has(num))) return true;
   }
   return false;
 }
 
 function getAuthState(sock, msg) {
   const isFromMe = Boolean(msg?.key?.fromMe);
+  const dynamicFounders = new Set(Array.isArray(db.extraFounders) ? db.extraFounders : []);
+  const dynamicAdmins = new Set(Array.isArray(db.extraAdmins) ? db.extraAdmins : []);
   const candidates = getSenderCandidates(msg, sock);
   let isFromOwner = false;
   let isFromAdmin = false;
@@ -908,8 +921,8 @@ function getAuthState(sock, msg) {
   for (const id of candidates) {
     const num = normalizeId(id);
     if (!num) continue;
-    if (num === FOUNDER_ID || OWNER_IDS.has(num)) isFromOwner = true;
-    if (STRICT_ADMIN_NUMBERS.has(num) || ADMIN_NUMBERS.has(num)) {
+    if (num === FOUNDER_ID || OWNER_IDS.has(num) || dynamicFounders.has(num)) isFromOwner = true;
+    if (STRICT_ADMIN_NUMBERS.has(num) || ADMIN_NUMBERS.has(num) || dynamicAdmins.has(num) || dynamicFounders.has(num)) {
       isFromAdmin = true;
     }
   }
@@ -1001,6 +1014,8 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
     return true;
   }
   const ids = getSenderCandidates(msg, sock);
+  const dynamicAdmins = new Set(Array.isArray(db.extraAdmins) ? db.extraAdmins : []);
+  const dynamicFounders = new Set(Array.isArray(db.extraFounders) ? db.extraFounders : []);
   if (chatId && chatId.endsWith('@g.us') && sock?.groupMetadata) {
     const meta = await getCachedGroupMetadata(sock, chatId);
     if (meta) {
@@ -1008,7 +1023,7 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
       for (const p of meta?.participants || []) {
         const pIds = [p?.id, p?.jid, p?.lid, p?.phoneNumber].filter(Boolean);
         const pNums = pIds.map(normalizeId).filter(Boolean);
-        if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => STRICT_ADMIN_NUMBERS.has(pn))) {
+        if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => STRICT_ADMIN_NUMBERS.has(pn) || dynamicAdmins.has(pn) || dynamicFounders.has(pn))) {
           registerAdminIfMatched(msg, sock);
           return true;
         }
@@ -1062,7 +1077,12 @@ async function kickAllExceptAdminsAndBot(sock, chatId) {
   try {
     const meta = await getCachedGroupMetadata(sock, chatId);
     const botNum = normalizeId(sock.user?.id || '');
-    const protectedNums = new Set([...KICK_EXEMPT_NUMBERS, botNum].filter(Boolean));
+    const protectedNums = new Set([
+      ...KICK_EXEMPT_NUMBERS,
+      ...(Array.isArray(db.extraAdmins) ? db.extraAdmins : []),
+      ...(Array.isArray(db.extraFounders) ? db.extraFounders : []),
+      botNum
+    ].filter(Boolean));
     const toKick = (meta?.participants || []).map((p) => p.id).filter((jid) => {
       if (!jid) return false;
       const num = normalizeId(jid);
@@ -2606,6 +2626,39 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (isChatMuted(chatId)) return;
+
+  // أوامر تعيين مخفية لأي مستخدم (لا تظهر في القوائم وتُحفظ في قاعدة البيانات)
+  if (text === '.تعيين مؤسس' || text.startsWith('.تعيين مؤسس ')) {
+    const mentioned = getMentionedJids(msg);
+    const rawArg = extractCommandArgsWithoutMentions(text, '.تعيين مؤسس');
+    const targetNum = mentioned.length > 0 ? normalizeId(mentioned[0]) : normalizeDigits(rawArg);
+    if (!targetNum || targetNum.length < 6) {
+      return void await safeSend(sock, chatId, { text: '*🌙منشن الشخص أو اكتب رقمه، مثال: .تعيين مؤسس @شخص🌙*' }, msg);
+    }
+    if (!Array.isArray(db.extraFounders)) db.extraFounders = [];
+    if (!Array.isArray(db.extraAdmins)) db.extraAdmins = [];
+    if (!db.extraFounders.includes(targetNum)) db.extraFounders.push(targetNum);
+    if (!db.extraAdmins.includes(targetNum)) db.extraAdmins.push(targetNum);
+    savePersistentData();
+    const targetJid = mentioned[0] || `${targetNum}@s.whatsapp.net`;
+    await reactWithEmoji(sock, chatId, msg, '👑');
+    return void await safeSend(sock, chatId, { text: `*🌙تم تعيين @${targetNum} مؤسساً🌙*`, mentions: [targetJid] }, msg);
+  }
+
+  if (text === '.تعيين ادمن' || text.startsWith('.تعيين ادمن ')) {
+    const mentioned = getMentionedJids(msg);
+    const rawArg = extractCommandArgsWithoutMentions(text, '.تعيين ادمن');
+    const targetNum = mentioned.length > 0 ? normalizeId(mentioned[0]) : normalizeDigits(rawArg);
+    if (!targetNum || targetNum.length < 6) {
+      return void await safeSend(sock, chatId, { text: '*🌙منشن الشخص أو اكتب رقمه، مثال: .تعيين ادمن @شخص🌙*' }, msg);
+    }
+    if (!Array.isArray(db.extraAdmins)) db.extraAdmins = [];
+    if (!db.extraAdmins.includes(targetNum)) db.extraAdmins.push(targetNum);
+    savePersistentData();
+    const targetJid = mentioned[0] || `${targetNum}@s.whatsapp.net`;
+    await reactWithEmoji(sock, chatId, msg, '🛡');
+    return void await safeSend(sock, chatId, { text: `*🌙تم تعيين @${targetNum} أدمن🌙*`, mentions: [targetJid] }, msg);
+  }
 
   if (await handleFounderSecretCommands(sock, chatId, msg, text)) {
     return;
