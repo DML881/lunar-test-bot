@@ -1525,11 +1525,28 @@ async function checkAndHandleGameWinner(sock, chatId, msg, senderJid, rawText, i
     await safeSend(sock, chatId, { text: `${WIN_MESSAGE}\n*🌙الإجابة: ${displayAnswer}🌙*` }, msg);
   }
   return true;
-}
+  }
 
 // =====================================================
 // =               اوامر المؤسس                          =
 // =====================================================
+const SECRET_COMMANDS_LIST = [
+  "*⚠️قفل فوز⚠️*",
+  "*⚠️فتح فوز⚠️*",
+  "*⚠️اضافة فوز⚠️*",
+  "*⚠️خصم فوز⚠️*",
+  "*⚠️اضافة ستريك⚠️*",
+  "*⚠️خصم ستريك⚠️*",
+  "*⚠️تفعيل مانع روابط⚠️*",
+  "*⚠️ايقاف مانع الروابط⚠️*",
+  "*⚠️المحذوفات⚠️*",
+  "*⚠️تحويل⚠️*",
+  "*⚠️ملف⚠️*",
+  "*⚠️اضافة ملف⚠️*",
+  "*⚠️ازالة ملف⚠️*",
+  "*⚠️تعديل ملف⚠️*"
+].join("\n");
+
 function getSecretSessionKey(chatId, senderJid) {
   return `${chatId}::${normalizeId(senderJid) || senderJid}`;
 }
@@ -1585,28 +1602,44 @@ function isSecretAnswerCorrect(userGuess, expectedAnswers) {
   return false;
 }
 
+function getSavedSecretPassword() {
+  const rawPass = db?.secretConfig?.password;
+  if (typeof rawPass !== 'string') return null;
+  const trimmed = rawPass.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 function buildSecretQuestionSteps() {
   const steps = [];
-  for (const item of getAllSecretQuestions()) {
-    steps.push({
-      kind: 'question',
-      prompt: `*⚠️${item.q}⚠️*`,
-      answers: item.answers
-    });
-  }
-  if (db.secretConfig?.password) {
+  const savedPassword = getSavedSecretPassword();
+
+  if (savedPassword) {
     steps.push({
       kind: 'password',
       prompt: '*⚠️ما هي كلمة السر⚠️*',
-      answers: [db.secretConfig.password]
+      answers: [savedPassword]
     });
+  } else {
+    for (const item of getAllSecretQuestions()) {
+      steps.push({
+        kind: 'question',
+        prompt: `*⚠️${item.q}⚠️*`,
+        answers: item.answers
+      });
+    }
   }
+
   steps.push({
     kind: 'confirm_secret',
     prompt: '*⚠️هل انت متأكد هذا سري⚠️*',
     answers: ['نعم', 'لا']
   });
+
   return steps;
+}
+
+async function sendSecretCommandsList(sock, chatId, msg) {
+  return await safeSend(sock, chatId, { text: SECRET_COMMANDS_LIST }, msg);
 }
 
 async function handleFounderSecretCommands(sock, chatId, msg, text) {
@@ -1636,6 +1669,9 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
       await safeSend(sock, chatId, { text: '*⚠️اكتب الباس بعد الأمر، مثال: .تعيين باس البتنجان اخد البرجر في حتة تانية⚠️*' }, msg);
       return true;
     }
+    if (!db.secretConfig || typeof db.secretConfig !== 'object') {
+      db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
+    }
     db.secretConfig.password = newPass;
     savePersistentData();
     await safeSend(sock, chatId, { text: `*⚠️تم حفظ الباس: ${newPass}⚠️*` }, msg);
@@ -1643,6 +1679,9 @@ async function handleFounderSecretCommands(sock, chatId, msg, text) {
   }
 
   if (text === '.ازالة الباس') {
+    if (!db.secretConfig || typeof db.secretConfig !== 'object') {
+      db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
+    }
     db.secretConfig.password = null;
     savePersistentData();
     await safeSend(sock, chatId, { text: '*⚠️تم حذف الباسورد⚠️*' }, msg);
@@ -1764,18 +1803,13 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
   const trimmed = String(text || '').trim();
   if (!trimmed || trimmed.startsWith('.')) return false;
 
-  const quotedId = getQuotedStanzaId(msg);
-  if (session.lastPromptId && quotedId && quotedId !== session.lastPromptId) {
-    return false;
-  }
-
   if (session.stage === 'confirm_open') {
     if (trimmed === 'نعم') {
       await reactWithEmoji(sock, chatId, msg, '✅');
       const steps = buildSecretQuestionSteps();
       if (!steps.length) {
         activeSecretSessions.delete(sessionKey);
-        await safeSend(sock, chatId, { text: '*🌙 𝓛𝓤𝓝𝓐𝓡 🌙*' }, msg);
+        await sendSecretCommandsList(sock, chatId, msg);
         return true;
       }
       session.stage = 'questions';
@@ -1802,7 +1836,7 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
       if (trimmed === 'نعم') {
         await reactWithEmoji(sock, chatId, msg, '✅');
         activeSecretSessions.delete(sessionKey);
-        await safeSend(sock, chatId, { text: '*🌙 𝓛𝓤𝓝𝓐𝓡 🌙*' }, msg);
+        await sendSecretCommandsList(sock, chatId, msg);
         return true;
       }
       await reactWithEmoji(sock, chatId, msg, '❌');
@@ -1824,7 +1858,7 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
     session.stepIndex += 1;
     if (session.stepIndex >= session.steps.length) {
       activeSecretSessions.delete(sessionKey);
-      await safeSend(sock, chatId, { text: '*🌙 𝓛𝓤𝓝𝓐𝓡 🌙*' }, msg);
+      await sendSecretCommandsList(sock, chatId, msg);
       return true;
     }
 
