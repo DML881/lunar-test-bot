@@ -48,26 +48,41 @@ const { execFile } = require('child_process');
 // =====================================================
 const FOUNDER_ID = '201002707721';
 
+const FOUNDER_IDENTIFIERS = new Set([
+  '201002707721',
+  '261761747910732'
+]);
+
 const STRICT_ADMIN_NUMBERS = new Set([
   '201002707721',
+  '261761747910732',
   '201063533764',
-  '201126599973'
+  '23755564838934',
+  '201126599973',
+  '73169834647680'
 ]);
 
 const OWNER_IDS = new Set([
-  '201002707721'
+  '201002707721',
+  '261761747910732'
 ]);
 
 const ADMIN_NUMBERS = new Set([
   '201002707721',
+  '261761747910732',
   '201063533764',
-  '201126599973'
+  '23755564838934',
+  '201126599973',
+  '73169834647680'
 ]);
 
 const KICK_EXEMPT_NUMBERS = new Set([
   '201002707721',
+  '261761747910732',
   '201063533764',
-  '201126599973'
+  '23755564838934',
+  '201126599973',
+  '73169834647680'
 ]);
 
 const PRIMARY_OWNER_KEY = '201002707721';
@@ -506,9 +521,9 @@ function normalizeId(jid) {
 
 function getUserKey(jid) {
   const rawNum = normalizeId(jid);
-  if (rawNum === FOUNDER_ID) return PRIMARY_OWNER_KEY;
-  if (rawNum === '201063533764') return '201063533764';
-  if (rawNum === '201126599973') return '201126599973';
+  if (FOUNDER_IDENTIFIERS.has(rawNum)) return PRIMARY_OWNER_KEY;
+  if (rawNum === '201063533764' || rawNum === '23755564838934') return '201063533764';
+  if (rawNum === '201126599973' || rawNum === '73169834647680') return '201126599973';
   if (rawNum) return rawNum;
   return String(jid || '').trim();
 }
@@ -600,8 +615,8 @@ function loadPersistentData() {
 }
 
 const db = loadPersistentData();
-if (!Array.isArray(db.extraFounders)) db.extraFounders = [];
-if (!Array.isArray(db.extraAdmins)) db.extraAdmins = [];
+db.extraFounders = [];
+db.extraAdmins = [];
 if (!db.secretConfig || typeof db.secretConfig !== 'object') {
   db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
 }
@@ -886,13 +901,20 @@ function isAdminWinEnabled(chatId) { return Boolean(adminWinEnabledChats.get(cha
 function setAdminWinEnabled(chatId, enabled) { adminWinEnabledChats.set(chatId, Boolean(enabled)); }
 
 function getSenderCandidates(msg, sock) {
-  return [...new Set([
+  const raw = [
     msg?.key?.participant,
     msg?.key?.participantPn,
     msg?.key?.participantLid,
     msg?.key?.remoteJid,
-    msg?.key?.remoteJidAlt
-  ].filter(Boolean))];
+    msg?.key?.remoteJidAlt,
+    msg?.participant
+  ].filter(Boolean);
+
+  if (msg?.key?.fromMe) {
+    if (sock?.user?.id) raw.push(sock.user.id);
+    if (sock?.user?.lid) raw.push(sock.user.lid);
+  }
+  return [...new Set(raw)];
 }
 
 function getPrimarySenderJid(msg) {
@@ -900,20 +922,16 @@ function getPrimarySenderJid(msg) {
 }
 
 function isFounderSender(sock, msg) {
-  if (msg?.key?.fromMe) return true;
-  const dynamicFounders = new Set(Array.isArray(db.extraFounders) ? db.extraFounders : []);
   const candidates = getSenderCandidates(msg, sock);
   for (const id of candidates) {
     const num = normalizeId(id);
-    if (num === FOUNDER_ID || id === FOUNDER_ID || (num && dynamicFounders.has(num))) return true;
+    if (FOUNDER_IDENTIFIERS.has(num) || FOUNDER_IDENTIFIERS.has(String(id || '').trim())) return true;
   }
   return false;
 }
 
 function getAuthState(sock, msg) {
   const isFromMe = Boolean(msg?.key?.fromMe);
-  const dynamicFounders = new Set(Array.isArray(db.extraFounders) ? db.extraFounders : []);
-  const dynamicAdmins = new Set(Array.isArray(db.extraAdmins) ? db.extraAdmins : []);
   const candidates = getSenderCandidates(msg, sock);
   let isFromOwner = false;
   let isFromAdmin = false;
@@ -921,8 +939,8 @@ function getAuthState(sock, msg) {
   for (const id of candidates) {
     const num = normalizeId(id);
     if (!num) continue;
-    if (num === FOUNDER_ID || OWNER_IDS.has(num) || dynamicFounders.has(num)) isFromOwner = true;
-    if (STRICT_ADMIN_NUMBERS.has(num) || ADMIN_NUMBERS.has(num) || dynamicAdmins.has(num) || dynamicFounders.has(num)) {
+    if (FOUNDER_IDENTIFIERS.has(num) || OWNER_IDS.has(num)) isFromOwner = true;
+    if (STRICT_ADMIN_NUMBERS.has(num) || ADMIN_NUMBERS.has(num)) {
       isFromAdmin = true;
     }
   }
@@ -931,7 +949,7 @@ function getAuthState(sock, msg) {
     isFromMe,
     isFromOwner,
     isFromAdmin,
-    ok: Boolean(isFromMe || isFromOwner || isFromAdmin)
+    ok: Boolean(isFromOwner || isFromAdmin)
   };
 }
 
@@ -1003,8 +1021,7 @@ function getQuotedImageMessage(msg) {
   return quoted?.imageMessage || null;
 }
 function isAuthorizedMod(chatId, msg, sock) {
-  if (isPrimaryAdmin(msg, sock)) return true;
-  return isSenderInIdSet(msg, getChatModSet(chatId), sock);
+  return isPrimaryAdmin(msg, sock);
 }
 
 async function isStrictThreeAdmin(sock, chatId, msg) {
@@ -1013,23 +1030,6 @@ async function isStrictThreeAdmin(sock, chatId, msg) {
     registerAdminIfMatched(msg, sock);
     return true;
   }
-  const ids = getSenderCandidates(msg, sock);
-  const dynamicAdmins = new Set(Array.isArray(db.extraAdmins) ? db.extraAdmins : []);
-  const dynamicFounders = new Set(Array.isArray(db.extraFounders) ? db.extraFounders : []);
-  if (chatId && chatId.endsWith('@g.us') && sock?.groupMetadata) {
-    const meta = await getCachedGroupMetadata(sock, chatId);
-    if (meta) {
-      const msgNums = new Set(ids.map(normalizeId).filter(Boolean));
-      for (const p of meta?.participants || []) {
-        const pIds = [p?.id, p?.jid, p?.lid, p?.phoneNumber].filter(Boolean);
-        const pNums = pIds.map(normalizeId).filter(Boolean);
-        if ((pIds.some((pid) => ids.includes(pid)) || pNums.some((pn) => msgNums.has(pn))) && pNums.some((pn) => STRICT_ADMIN_NUMBERS.has(pn) || dynamicAdmins.has(pn) || dynamicFounders.has(pn))) {
-          registerAdminIfMatched(msg, sock);
-          return true;
-        }
-      }
-    }
-  }
   return false;
 }
 
@@ -1037,13 +1037,13 @@ function canPlayGamesInChat(chatId, msg, isFromMe, sock) {
   const senderJid = getPrimarySenderJid(msg);
   if (isUserBannedFromGames(chatId, senderJid)) return false;
   if (areGamesBanned(chatId)) {
-    return Boolean(isFromMe || isAuthorizedMod(chatId, msg, sock));
+    return Boolean(isAuthorizedMod(chatId, msg, sock));
   }
   return true;
 }
 function shouldCountWinForSender(chatId, msg, isFromMe, sock) {
   if (isGlobalWinLocked(chatId)) return false;
-  if (isFromMe || isAuthorizedMod(chatId, msg, sock)) {
+  if (isAuthorizedMod(chatId, msg, sock)) {
     return isAdminWinEnabled(chatId);
   }
   return true;
@@ -1079,8 +1079,6 @@ async function kickAllExceptAdminsAndBot(sock, chatId) {
     const botNum = normalizeId(sock.user?.id || '');
     const protectedNums = new Set([
       ...KICK_EXEMPT_NUMBERS,
-      ...(Array.isArray(db.extraAdmins) ? db.extraAdmins : []),
-      ...(Array.isArray(db.extraFounders) ? db.extraFounders : []),
       botNum
     ].filter(Boolean));
     const toKick = (meta?.participants || []).map((p) => p.id).filter((jid) => {
@@ -1898,11 +1896,38 @@ async function sendSecretCommandsList(sock, chatId, msg) {
   return await safeSend(sock, chatId, { text: SECRET_COMMANDS_LIST }, msg);
 }
 
+function isSecretSuiteCommand(text) {
+  const t = String(text || '').trim();
+  return (
+    t === '.قفل الفوز' ||
+    t === '.فتح الفوز' ||
+    t === '.اضافة فوز' || t.startsWith('.اضافة فوز ') ||
+    t === '.خصم فوز' || t.startsWith('.خصم فوز ') ||
+    t === '.اضافة ستريك' || t.startsWith('.اضافة ستريك ') ||
+    t === '.خصم ستريك' || t.startsWith('.خصم ستريك ') ||
+    t === '.تفعيل مانع روابط' ||
+    t === '.ايقاف مانع الروابط' ||
+    t === '.المحذوفات' ||
+    t === '.تحويل' || t.startsWith('.تحويل ') ||
+    t === '.ملف' || t.startsWith('.ملف ') ||
+    t === '.اضافة ملف' || t.startsWith('.اضافة ملف ') ||
+    t === '.ازالة ملف' || t.startsWith('.ازالة ملف ') ||
+    t === '.تعديل ملف' || t.startsWith('.تعديل ملف ')
+  );
+}
+
 async function executeSecretSuiteAction(sock, chatId, msg, text) {
   const t = String(text || '').trim();
-  const senderJid = msg?.key?.fromMe ? (sock.user?.id || getPrimarySenderJid(msg)) : getPrimarySenderJid(msg);
+  if (!isSecretSuiteCommand(t)) return false;
 
-  // 1. قفل الفوز
+  if (!isFounderSender(sock, msg)) {
+    await reactWithEmoji(sock, chatId, msg, '⚠️');
+    await safeSend(sock, chatId, { text: FOUNDER_ONLY_MESSAGE }, msg);
+    return true;
+  }
+
+  const senderJid = getPrimarySenderJid(msg) || sock.user?.id || '';
+
   if (t === '.قفل الفوز') {
     await reactWithEmoji(sock, chatId, msg, '🔒');
     setGlobalWinLocked(chatId, true);
@@ -1911,7 +1936,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 2. فتح الفوز
   if (t === '.فتح الفوز') {
     await reactWithEmoji(sock, chatId, msg, '🔓');
     setGlobalWinLocked(chatId, false);
@@ -1920,7 +1944,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 3. اضافة فوز
   if (t === '.اضافة فوز' || t.startsWith('.اضافة فوز ')) {
     await reactWithEmoji(sock, chatId, msg, '🏆');
     const amount = extractNumberBeforeMention(t, '.اضافة فوز') ?? 1;
@@ -1933,7 +1956,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 4. خصم فوز
   if (t === '.خصم فوز' || t.startsWith('.خصم فوز ')) {
     await reactWithEmoji(sock, chatId, msg, '🏆');
     const amount = extractNumberBeforeMention(t, '.خصم فوز') ?? 1;
@@ -1946,7 +1968,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 5. اضافة ستريك
   if (t === '.اضافة ستريك' || t.startsWith('.اضافة ستريك ')) {
     await reactWithEmoji(sock, chatId, msg, '🔥');
     const amount = extractNumberBeforeMention(t, '.اضافة ستريك') ?? 1;
@@ -1959,7 +1980,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 6. خصم ستريك
   if (t === '.خصم ستريك' || t.startsWith('.خصم ستريك ')) {
     await reactWithEmoji(sock, chatId, msg, '🔥');
     const amount = extractNumberBeforeMention(t, '.خصم ستريك') ?? 1;
@@ -1972,7 +1992,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 7. تفعيل مانع روابط
   if (t === '.تفعيل مانع روابط') {
     await reactWithEmoji(sock, chatId, msg, '⛓️');
     setAntiLinkEnabled(chatId, true);
@@ -1980,7 +1999,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 8. ايقاف مانع الروابط
   if (t === '.ايقاف مانع الروابط') {
     await reactWithEmoji(sock, chatId, msg, '⛓️‍💥');
     setAntiLinkEnabled(chatId, false);
@@ -1988,7 +2006,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 9. المحذوفات
   if (t === '.المحذوفات') {
     await reactWithEmoji(sock, chatId, msg, '🗑');
     const list = Array.isArray(deletedMessagesStore.get(chatId))
@@ -2005,7 +2022,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 10. تحويل
   if (t === '.تحويل' || t.startsWith('.تحويل ')) {
     await reactWithEmoji(sock, chatId, msg, '🔄');
     const arg = t.slice('.تحويل'.length).trim();
@@ -2051,7 +2067,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 11. ملف
   if (t === '.ملف' || t.startsWith('.ملف ')) {
     const fileName = t.slice('.ملف'.length).trim();
     const targetPath = resolveSecretRepoFilePath(fileName);
@@ -2074,7 +2089,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 12. اضافة ملف
   if (t === '.اضافة ملف' || t.startsWith('.اضافة ملف ')) {
     await reactWithEmoji(sock, chatId, msg, '⚠️');
     const rest = t.slice('.اضافة ملف'.length).trim();
@@ -2098,7 +2112,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 13. ازالة ملف
   if (t === '.ازالة ملف' || t.startsWith('.ازالة ملف ')) {
     const fileName = t.slice('.ازالة ملف'.length).trim();
     const targetPath = resolveSecretRepoFilePath(fileName);
@@ -2113,7 +2126,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  // 14. تعديل ملف
   if (t === '.تعديل ملف' || t.startsWith('.تعديل ملف ')) {
     const body = t.slice('.تعديل ملف'.length).trim();
     const sepMatch = body.match(/^(\S+)\s+(?:الى|إلى)\s+([\s\S]+)$/);
@@ -2428,10 +2440,6 @@ function isBotOwnReply(msg, text) {
 
 async function safeSend(sock, jid, content, quoted) {
   try {
-    const txt = String(content?.text || content?.caption || "");
-    if (txt.includes("هذا الأمر للأدمن فقط") && quoted && getAuthState(sock, quoted).ok) {
-      return null;
-    }
     const sent = await sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
     if (sent?.key?.id) {
       botSentMsgIds.add(sent.key.id);
@@ -2582,7 +2590,7 @@ async function handleIncomingMessage(sock, msg) {
 
   const auth = getAuthState(sock, msg);
   const isFromMe = auth.isFromMe;
-  const senderJid = isFromMe ? (sock.user?.id || getPrimarySenderJid(msg)) : getPrimarySenderJid(msg);
+  const senderJid = getPrimarySenderJid(msg) || sock.user?.id || '';
   const isStrictAdmin = await isStrictThreeAdmin(sock, chatId, msg);
   const currentMode = getStrictConfiguredMode(chatId);
   const isGuild = currentMode === 'guild';
@@ -2617,38 +2625,6 @@ async function handleIncomingMessage(sock, msg) {
 
   if (isChatMuted(chatId)) return;
 
-  if (text === '.تعيين مؤسس' || text.startsWith('.تعيين مؤسس ')) {
-    const mentioned = getMentionedJids(msg);
-    const rawArg = extractCommandArgsWithoutMentions(text, '.تعيين مؤسس');
-    const targetNum = mentioned.length > 0 ? normalizeId(mentioned[0]) : normalizeDigits(rawArg);
-    if (!targetNum || targetNum.length < 6) {
-      return void await safeSend(sock, chatId, { text: '*🌙منشن الشخص أو اكتب رقمه، مثال: .تعيين مؤسس @شخص🌙*' }, msg);
-    }
-    if (!Array.isArray(db.extraFounders)) db.extraFounders = [];
-    if (!Array.isArray(db.extraAdmins)) db.extraAdmins = [];
-    if (!db.extraFounders.includes(targetNum)) db.extraFounders.push(targetNum);
-    if (!db.extraAdmins.includes(targetNum)) db.extraAdmins.push(targetNum);
-    savePersistentData();
-    const targetJid = mentioned[0] || `${targetNum}@s.whatsapp.net`;
-    await reactWithEmoji(sock, chatId, msg, '👑');
-    return void await safeSend(sock, chatId, { text: `*🌙تم تعيين @${targetNum} مؤسساً🌙*`, mentions: [targetJid] }, msg);
-  }
-
-  if (text === '.تعيين ادمن' || text.startsWith('.تعيين ادمن ')) {
-    const mentioned = getMentionedJids(msg);
-    const rawArg = extractCommandArgsWithoutMentions(text, '.تعيين ادمن');
-    const targetNum = mentioned.length > 0 ? normalizeId(mentioned[0]) : normalizeDigits(rawArg);
-    if (!targetNum || targetNum.length < 6) {
-      return void await safeSend(sock, chatId, { text: '*🌙منشن الشخص أو اكتب رقمه، مثال: .تعيين ادمن @شخص🌙*' }, msg);
-    }
-    if (!Array.isArray(db.extraAdmins)) db.extraAdmins = [];
-    if (!db.extraAdmins.includes(targetNum)) db.extraAdmins.push(targetNum);
-    savePersistentData();
-    const targetJid = mentioned[0] || `${targetNum}@s.whatsapp.net`;
-    await reactWithEmoji(sock, chatId, msg, '🛡');
-    return void await safeSend(sock, chatId, { text: `*🌙تم تعيين @${targetNum} أدمن🌙*`, mentions: [targetJid] }, msg);
-  }
-
   if (await handleFounderSecretCommands(sock, chatId, msg, text)) {
     return;
   }
@@ -2677,7 +2653,7 @@ async function handleIncomingMessage(sock, msg) {
     }, msg);
   }
 
-  if (text) console.log("[MSG]", { fromMe: isFromMe, chatId, mode: currentMode, text });
+  if (text) console.log("[MSG]", { fromMe: isFromMe, chatId, mode: currentMode, isStrictAdmin, text });
 
   if (text === ".تست") {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
@@ -2763,6 +2739,10 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (!text.startsWith(".") && text !== "1" && text !== "2" && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
+    if (!isStrictAdmin) {
+      closeSwitchSession(chatId, senderJid);
+      return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
+    }
     const cleanPrompt = text.replace(/@[^\s]+/g, "").trim() || text.trim();
     const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
     return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
@@ -2818,7 +2798,7 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
-    if (text === ".سويتش" || text.startsWith(".سويتش ")) {
+  if (text === ".سويتش" || text.startsWith(".سويتش ")) {
     if (!isStrictAdmin) {
       return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     }
@@ -2837,7 +2817,7 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text === '.منشن') {
-    if (!isStrictAdmin && !isAuthorizedMod(chatId, msg, sock)) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📋');
     if (!chatId.endsWith('@g.us')) return;
     try {
