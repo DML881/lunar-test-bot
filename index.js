@@ -2816,11 +2816,12 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: "_*🌙تم التبديل لمود Lunar-AI🌙*_" }, msg);
   }
 
-  if (text === '.منشن') {
+  if (text === '.منشن' || text.startsWith('.منشن ')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📋');
     if (!chatId.endsWith('@g.us')) return;
     try {
+      const customText = text.slice('.منشن'.length).trim();
       const meta = await getCachedGroupMetadata(sock, chatId);
       const memberJids = [];
       const mentionTags = [];
@@ -2830,12 +2831,13 @@ async function handleIncomingMessage(sock, msg) {
         mentionTags.push(`@${normalizeId(p.id) || p.id.split('@')[0]}`);
       }
       if (memberJids.length > 0) {
-        await safeSend(sock, chatId, { text: `ميتين:\n${mentionTags.join(' ')}`, mentions: memberJids }, msg);
+        const header = customText || 'ميتين';
+        await safeSend(sock, chatId, { text: `${header}:\n${mentionTags.join(' ')}`, mentions: memberJids }, msg);
       }
     } catch (err) { console.log('MENTION ALL ERROR:', err?.message || err); }
     return;
   }
-
+  
   if (text === '.شرح تفكيك') return void await safeSend(sock, chatId, { text: '*🌙يرسل اسم شخصية انمي واول واحد يفككها حرف حرف الفائز🌙*' }, msg);
   if (text === '.شرح تركيب') return void await safeSend(sock, chatId, { text: '*🌙يرسل اسم شخصية انمي مفككة واول واحد يكربها لكلمة واحدة الفائز🌙*' }, msg);
   if (text === '.شرح اعلام') return void await safeSend(sock, chatId, { text: '*🌙يرسل علم عشوائي واول واحد يرسل اسمه صح يفوز🌙*' }, msg);
