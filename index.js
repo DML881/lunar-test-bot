@@ -1362,7 +1362,7 @@ async function fetchAiResponseText(promptText, historyText, sessionName, timeout
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs || 8000);
     const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" + encodeURIComponent(apiKey),
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey),
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1687,7 +1687,7 @@ async function transcribeAudioBufferToText(audioBuf, mimetype = 'audio/ogg') {
     try {
       const cleanMime = String(mimetype || 'audio/ogg').split(';')[0].trim() || 'audio/ogg';
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), 15000);
       const res = await fetch(
         'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey),
         {
@@ -1746,8 +1746,7 @@ async function synthesizeTextToSpeechBuffer(textToSpeak) {
   const outMp3 = path.join(MEDIA_TEMP_DIR, stamp + '_tts.mp3');
 
   try {
-    const escapedText = cleanText.replace(/'/g, "'\\''");
-    await runCommand('sh', ['-c', `gtts-cli '${escapedText}' --lang ar --output '${outMp3}'`], 25000);
+    await runCommand('gtts-cli', [cleanText, '--lang', 'ar', '--output', outMp3], 25000);
     if (fs.existsSync(outMp3) && fs.statSync(outMp3).size > 100) {
       const buf = fs.readFileSync(outMp3);
       try { fs.unlinkSync(outMp3); } catch (_) {}
@@ -2528,15 +2527,6 @@ async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = 
     return true;
   }
 
-  if (text === ".شرح كتابة") {
-    await safeSend(sock, chatId, { text: "*🌙شرح كتابة: تظهر حكمة عشوائية واول واحد يكتبها يفوز🌙*" }, msg);
-    return true;
-  }
-  if (text === ".شرح سؤال") {
-    await safeSend(sock, chatId, { text: "*🌙شرح سؤال: تظهر فزورة عشوائية اول واحد يجيب الاجابة الفائز🌙*" }, msg);
-    return true;
-  }
-
   if (text === ".كتابة") {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '⌨️');
     if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) {
@@ -2627,7 +2617,6 @@ async function handleIncomingMessage(sock, msg) {
 
   if (isChatMuted(chatId)) return;
 
-  // أوامر تعيين مخفية لأي مستخدم (لا تظهر في القوائم وتُحفظ في قاعدة البيانات)
   if (text === '.تعيين مؤسس' || text.startsWith('.تعيين مؤسس ')) {
     const mentioned = getMentionedJids(msg);
     const rawArg = extractCommandArgsWithoutMentions(text, '.تعيين مؤسس');
@@ -2710,17 +2699,6 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
   if (senderJid) recordDailyStreakMessage(senderJid);
-
-  if (text === '.فتح الفوز') {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
-    setAdminWinEnabled(chatId, true);
-    return void await safeSend(sock, chatId, { text: '*🌙تم فتح احتساب الفوز للأدمن🌙*' }, msg);
-  }
-  if (text === '.قفل الفوز') {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
-    setAdminWinEnabled(chatId, false);
-    return void await safeSend(sock, chatId, { text: '*🌙تم قفل احتساب الفوز للأدمن🌙*' }, msg);
-  }
 
   if (text === '.قفل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
