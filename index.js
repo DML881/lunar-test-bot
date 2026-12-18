@@ -2818,7 +2818,11 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
-  if (text === ".سويتش" || text.startsWith(".سويتش ")) {
+    if (text === ".سويتش" || text.startsWith(".سويتش ")) {
+    if (!isStrictAdmin) {
+      return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
+    }
+
     const currentlyAi = Boolean(getActiveSwitchSession(chatId, senderJid)?.active);
 
     if (currentlyAi) {
