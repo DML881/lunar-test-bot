@@ -117,6 +117,58 @@ const TST_VIDEO_NAMES = [
   'YE.mp4', 'YOGJ.mp4', 'ZN.mp4'
 ];
 
+// =====================================================
+// =               إعدادات متجر وحقيبة LUNAR            =
+// =====================================================
+const LUNAR_SHOP_ITEMS = [
+  { name: 'طلب ملصقات', price: 100, emoji: '✨' },
+  { name: 'تغيير اللقب', price: 250, emoji: '🪪' },
+  { name: 'محو انذار', price: 300, emoji: '📛' },
+  { name: 'درع الحماية', price: 400, emoji: '🛡' },
+  { name: 'مرسوم الانذار', price: 500, emoji: '⚠️' },
+  { name: 'رتبة النجم', price: 800, emoji: '🌟' },
+  { name: 'مقابلة النخبة', price: 1000, emoji: '🎙️' },
+  { name: 'رتبة التاج الملكي', price: 1500, emoji: '👑' },
+  { name: 'صندوق الجوائز', price: 600, emoji: '🎁' },
+  { name: 'بطاقة الحظ', price: 700, emoji: '🎴', maintenance: true }
+];
+
+const pendingShopActions = new Map();
+
+function getShopActionKey(chatId, senderJid) {
+  return `${chatId}::${getUserKey(senderJid) || senderJid}`;
+}
+
+function addItemToUserBag(profile, itemName, qty = 1) {
+  if (!profile.bag || typeof profile.bag !== 'object') profile.bag = {};
+  profile.bag[itemName] = (Number(profile.bag[itemName]) || 0) + qty;
+}
+
+function removeItemFromUserBag(profile, itemName, qty = 1) {
+  if (!profile.bag || typeof profile.bag !== 'object') return false;
+  const curr = Number(profile.bag[itemName]) || 0;
+  if (curr < qty) return false;
+  const next = curr - qty;
+  if (next <= 0) {
+    delete profile.bag[itemName];
+  } else {
+    profile.bag[itemName] = next;
+  }
+  return true;
+}
+
+function drawWeightedShopPrize() {
+  const pool = LUNAR_SHOP_ITEMS.filter((item) => item.name !== 'صندوق الجوائز' && !item.maintenance);
+  const weights = pool.map((item) => 1 / item.price);
+  const totalWeight = weights.reduce((a, b) => a + b, 0);
+  let rand = Math.random() * totalWeight;
+  for (let i = 0; i < pool.length; i++) {
+    rand -= weights[i];
+    if (rand <= 0) return pool[i];
+  }
+  return pool[0];
+}
+
 function getTstFolderCandidates() {
   const homeDir = process.env.HOME || '/data/data/com.termux/files/home';
   return [
@@ -555,6 +607,10 @@ function mergeUserEntry(target, incoming) {
   if (typeof incoming.streak === 'number' && incoming.streak > target.streak) target.streak = incoming.streak;
   if (typeof incoming.wins === 'number' && incoming.wins > target.wins) target.wins = incoming.wins;
   if (Array.isArray(incoming.warnings) && incoming.warnings.length > target.warnings.length) target.warnings = incoming.warnings;
+  if (incoming.bag && typeof incoming.bag === 'object') {
+    target.bag = { ...(target.bag || {}), ...incoming.bag };
+  }
+  if (typeof incoming.shield === 'boolean') target.shield = incoming.shield;
   return target;
 }
 
@@ -586,7 +642,7 @@ function loadPersistentData() {
       mergedUsers[cleanK] = {
         title: null, rank: null, money: '0', infiniteMoney: false,
         streak: 0, dailyMsgs: 0, streakWindowStart: Date.now(),
-        warnings: [], wins: 0, avatarPath: null
+        warnings: [], wins: 0, avatarPath: null, bag: {}, shield: false
       };
     }
     mergeUserEntry(mergedUsers[cleanK], v);
@@ -681,12 +737,14 @@ function getUserProfile(jid) {
     db.users[key] = {
       title: null, rank: null, money: '0', infiniteMoney: false,
       streak: 0, dailyMsgs: 0, streakWindowStart: Date.now(),
-      warnings: [], wins: 0, avatarPath: null
+      warnings: [], wins: 0, avatarPath: null, bag: {}, shield: false
     };
     savePersistentData();
   }
   const u = db.users[key];
   if (!Array.isArray(u.warnings)) u.warnings = [];
+  if (!u.bag || typeof u.bag !== 'object') u.bag = {};
+  if (typeof u.shield !== 'boolean') u.shield = false;
   if (isInfinitySymbol(u.money)) {
     u.infiniteMoney = true; u.money = '∞';
   } else {
@@ -786,7 +844,11 @@ const NEW_LUNAR_MENU = [
   "*🌙🧢اوامر للكل🧢🌙*",
   "*🌙اوامر—معرفة الاوامر🌙*",
   "*🌙بروفايل—فتح بروفايلك🌙*",
-  "*🌙منح @شخص—منح شخص🌙*"
+  "*🌙منح @شخص—منح شخص🌙*",
+  "*🌙متجر—عرض متجر البوت🌙*",
+  "*🌙حقيبة—عرض حقيبتك🌙*",
+  "*🌙شراء اسم—شراء منتج من المتجر🌙*",
+  "*🌙استعمال اسم—استعمال منتج من حقيبتك🌙*"
 ].join("\n");
 
 const NEW_LUNAR_GAMES_LIST = [
@@ -2384,6 +2446,365 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
   return false;
 }
 
+// =====================================================
+// =         معالج أوامر المتجر والحقيبة (LUNAR SHOP)     =
+// =====================================================
+async function handlePendingShopReply(sock, chatId, msg, senderJid, text) {
+  const actionKey = getShopActionKey(chatId, senderJid);
+  const pending = pendingShopActions.get(actionKey);
+  if (!pending) return false;
+
+  const quotedId = getQuotedStanzaId(msg);
+  const mentioned = getMentionedJids(msg);
+  const unwrapped = unwrapMessage(msg?.message);
+  const hasImage = Boolean(unwrapped?.imageMessage);
+
+  // 1) طلب ملصقات
+  if (pending.type === 'sticker_request' && quotedId === pending.botMsgId && text) {
+    pendingShopActions.delete(actionKey);
+    const founderJid = `${FOUNDER_ID}@s.whatsapp.net`;
+    await safeSend(
+      sock,
+      chatId,
+      {
+        text: `*🌙تفاصيل طلب الملصقات🌙*\n*🌙الطلب: ${text}🌙*\n*🌙@${FOUNDER_ID}🌙*`,
+        mentions: [founderJid, senderJid]
+      },
+      msg
+    );
+    return true;
+  }
+
+  // 2) تغيير اللقب (لقب + صورة)
+  if (pending.type === 'change_nickname') {
+    const profile = getUserProfile(senderJid);
+    if (!pending.nicknameSaved && text && !text.startsWith('.')) {
+      profile.title = text;
+      savePersistentData();
+      pending.nicknameSaved = true;
+      pendingShopActions.set(actionKey, pending);
+      await safeSend(sock, chatId, { text: `*🌙تم حفظ اللقب ${text}🌙*` }, msg);
+      if (pending.avatarSaved) pendingShopActions.delete(actionKey);
+      return true;
+    }
+    if (!pending.avatarSaved && hasImage) {
+      try {
+        const stream = await downloadContentFromMessage(unwrapped.imageMessage, 'image');
+        const chunks = [];
+        for await (const chunk of stream) chunks.push(chunk);
+        const filePath = path.join(AVATARS_DIR, `${normalizeId(senderJid) || 'user'}.jpg`);
+        fs.writeFileSync(filePath, Buffer.concat(chunks));
+        profile.avatarPath = filePath;
+        savePersistentData();
+        pending.avatarSaved = true;
+        pendingShopActions.set(actionKey, pending);
+        await safeSend(sock, chatId, { text: '*🌙تم حفظ الصورة🌙*' }, msg);
+        if (pending.nicknameSaved) pendingShopActions.delete(actionKey);
+        return true;
+      } catch (err) {
+        console.log('SHOP AVATAR ERROR:', err?.message || err);
+        await safeSend(sock, chatId, { text: '*🌙تعذر حفظ الصورة حالياً🌙*' }, msg);
+        return true;
+      }
+    }
+  }
+
+  // 3) مرسوم الانذار
+  if (pending.type === 'warning_decree' && quotedId === pending.botMsgId && mentioned.length > 0) {
+    const targetJid = mentioned[0];
+    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
+    pendingShopActions.delete(actionKey);
+
+    const targetProfile = getUserProfile(targetJid);
+    if (targetProfile.shield) {
+      targetProfile.shield = false;
+      savePersistentData();
+      await safeSend(sock, chatId, { text: '*🌙تم حمايتك من الانذار🌙*', mentions: [targetJid] }, msg);
+      return true;
+    }
+
+    targetProfile.warnings.push(Date.now());
+    savePersistentData();
+    await safeSend(sock, chatId, { text: `*🌙تم اعطاء انذار ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    return true;
+  }
+
+  // 4) رتبة النجم (PREMIUM)
+  if (pending.type === 'star_rank' && quotedId === pending.botMsgId) {
+    if (mentioned.length > 0) {
+      const targetJid = mentioned[0];
+      const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
+      const targetProfile = getUserProfile(targetJid);
+      targetProfile.rank = 'PREMIUM';
+      savePersistentData();
+      pendingShopActions.delete(actionKey);
+      await safeSend(sock, chatId, { text: `*🌙تم حفظ رتبة النجم ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+      return true;
+    }
+    if (text === 'نجم') {
+      const selfProfile = getUserProfile(senderJid);
+      selfProfile.rank = 'PREMIUM';
+      savePersistentData();
+      pendingShopActions.delete(actionKey);
+      await safeSend(sock, chatId, { text: '*🌙تم حفظ لك رتبة النجم🌙*' }, msg);
+      return true;
+    }
+  }
+
+  // 5) رتبة التاج الملكي (VIP)
+  if (pending.type === 'crown_rank' && quotedId === pending.botMsgId) {
+    if (mentioned.length > 0) {
+      const targetJid = mentioned[0];
+      const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
+      const targetProfile = getUserProfile(targetJid);
+      targetProfile.rank = 'VIP';
+      savePersistentData();
+      pendingShopActions.delete(actionKey);
+      await safeSend(sock, chatId, { text: `*🌙تم حفظ رتبة VIP ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+      return true;
+    }
+    if (text === 'تاج') {
+      const selfProfile = getUserProfile(senderJid);
+      selfProfile.rank = 'VIP';
+      savePersistentData();
+      pendingShopActions.delete(actionKey);
+      await safeSend(sock, chatId, { text: '*🌙تم حفظ لك رتبة VIP🌙*' }, msg);
+      return true;
+    }
+  }
+
+  return false;
+}
+
+async function handleLunarShopCommands(sock, chatId, msg, senderJid, text) {
+  // .متجر
+  if (text === '.متجر') {
+    await reactWithEmoji(sock, chatId, msg, '🏪');
+    const lines = LUNAR_SHOP_ITEMS.map((item) => `_*${item.emoji} ${item.name} - ${item.price} LC*_`);
+    const reply = ['_*🌙LUNAR SHOP🌙*_', ...lines, '_*🌙LUNAR SHOP🌙*_'].join('\n');
+    await safeSend(sock, chatId, { text: reply }, msg);
+    return true;
+  }
+
+  // .حقيبة
+  if (text === '.حقيبة') {
+    await reactWithEmoji(sock, chatId, msg, '💼');
+    const profile = getUserProfile(senderJid);
+    const entries = Object.entries(profile.bag || {}).filter(([, qty]) => Number(qty) > 0);
+    if (!entries.length) {
+      await safeSend(
+        sock,
+        chatId,
+        { text: ['_*🌙LUNAR BAG🌙*_', '_*🌙حقيبتك فارغة🌙*_', '_*🌙LUNAR BAG🌙*_'].join('\n') },
+        msg
+      );
+      return true;
+    }
+    const lines = entries.map(([name, qty]) => `_*🌙${name} ${qty}🌙*_`);
+    const reply = ['_*🌙LUNAR BAG🌙*_', ...lines, '_*🌙LUNAR BAG🌙*_'].join('\n');
+    await safeSend(sock, chatId, { text: reply }, msg);
+    return true;
+  }
+
+  // .شراء
+  if (text === '.شراء' || text.startsWith('.شراء ')) {
+    const itemName = text.slice('.شراء'.length).trim();
+    const item = LUNAR_SHOP_ITEMS.find((i) => i.name === itemName);
+    if (!item) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود🌙*' }, msg);
+      return true;
+    }
+    if (item.maintenance) {
+      await safeSend(sock, chatId, { text: '*🌙هذا المنتج تحت الصيانة🌙*' }, msg);
+      return true;
+    }
+    const profile = getUserProfile(senderJid);
+    const isInf = isUserInfiniteMoney(profile);
+    const bal = toBigIntSafe(profile.money);
+    const priceBig = BigInt(item.price);
+
+    if (!isInf && bal < priceBig) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙ليس معك مال كافي🌙*' }, msg);
+      return true;
+    }
+
+    if (!isInf) {
+      profile.money = (bal - priceBig).toString();
+    }
+    addItemToUserBag(profile, item.name, 1);
+    savePersistentData();
+
+    await reactWithEmoji(sock, chatId, msg, '💸');
+    await safeSend(sock, chatId, { text: `*🌙تم شراء ${item.name}🌙*` }, msg);
+    return true;
+  }
+
+  // .استعمال
+  if (text === '.استعمال' || text.startsWith('.استعمال ')) {
+    const itemName = text.slice('.استعمال'.length).trim();
+    const item = LUNAR_SHOP_ITEMS.find((i) => i.name === itemName);
+
+    if (item?.maintenance) {
+      await safeSend(sock, chatId, { text: '*🌙هذا المنتج تحت الصيانة🌙*' }, msg);
+      return true;
+    }
+
+    const profile = getUserProfile(senderJid);
+    if (!profile.bag || !profile.bag[itemName] || Number(profile.bag[itemName]) <= 0) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود معك🌙*' }, msg);
+      return true;
+    }
+
+    // خصم المنتج فوراً أول ما يكتب الأمر
+    removeItemFromUserBag(profile, itemName, 1);
+    savePersistentData();
+
+    const actionKey = getShopActionKey(chatId, senderJid);
+
+    switch (itemName) {
+      case 'طلب ملصقات': {
+        await reactWithEmoji(sock, chatId, msg, '✨');
+        const sent = await safeSend(
+          sock,
+          chatId,
+          { text: '*🌙تم استعمال طلب ملصقات🌙*\n*🌙اكتب اسم الطلب بالرد على هذه الرسالة🌙*' },
+          msg
+        );
+        pendingShopActions.set(actionKey, {
+          type: 'sticker_request',
+          botMsgId: sent?.key?.id || null
+        });
+        return true;
+      }
+
+      case 'تغيير اللقب': {
+        await reactWithEmoji(sock, chatId, msg, '🪪');
+        const sent = await safeSend(
+          sock,
+          chatId,
+          { text: '*🌙تم استعمال تغيير اللقب🌙*\n*🌙اختر لقب وارسل صورة🌙*' },
+          msg
+        );
+        pendingShopActions.set(actionKey, {
+          type: 'change_nickname',
+          botMsgId: sent?.key?.id || null,
+          nicknameSaved: false,
+          avatarSaved: false
+        });
+        return true;
+      }
+
+      case 'محو انذار': {
+        await reactWithEmoji(sock, chatId, msg, '📛');
+        if (!Array.isArray(profile.warnings) || profile.warnings.length === 0) {
+          addItemToUserBag(profile, itemName, 1);
+          savePersistentData();
+          await safeSend(sock, chatId, { text: '*🌙ليس لديك اي انذارات للمحو🌙*' }, msg);
+        } else {
+          profile.warnings.pop();
+          savePersistentData();
+          await safeSend(sock, chatId, { text: '*🌙تم محو انذار من انذاراتك🌙*' }, msg);
+        }
+        return true;
+      }
+
+      case 'درع الحماية': {
+        await reactWithEmoji(sock, chatId, msg, '🛡');
+        profile.shield = true;
+        savePersistentData();
+        await safeSend(sock, chatId, { text: '*🌙سيتم حمايتك من 1 انذار🌙*' }, msg);
+        return true;
+      }
+
+      case 'مرسوم الانذار': {
+        await reactWithEmoji(sock, chatId, msg, '⚠️');
+        const sent = await safeSend(
+          sock,
+          chatId,
+          { text: '*🌙منشن شخص ليأخذ انذار🌙*' },
+          msg
+        );
+        pendingShopActions.set(actionKey, {
+          type: 'warning_decree',
+          botMsgId: sent?.key?.id || null
+        });
+        return true;
+      }
+
+      case 'رتبة النجم': {
+        await reactWithEmoji(sock, chatId, msg, '🌟');
+        const sent = await safeSend(
+          sock,
+          chatId,
+          {
+            text: '*🌙منشن شخص او اكتب نجم🌙*\n*🌙منشن شخص يحفظله رتبة🌙*\n*🌙نجم لحفظ الرتبة لك انت🌙*'
+          },
+          msg
+        );
+        pendingShopActions.set(actionKey, {
+          type: 'star_rank',
+          botMsgId: sent?.key?.id || null
+        });
+        return true;
+      }
+
+      case 'مقابلة النخبة': {
+        await reactWithEmoji(sock, chatId, msg, '🎙️');
+        const founderJid = `${FOUNDER_ID}@s.whatsapp.net`;
+        await safeSend(
+          sock,
+          chatId,
+          {
+            text: `*🌙يوجد مقابلة فالانتظار🌙*\n*🌙@${FOUNDER_ID}🌙*`,
+            mentions: [founderJid]
+          },
+          msg
+        );
+        return true;
+      }
+
+      case 'رتبة التاج الملكي': {
+        await reactWithEmoji(sock, chatId, msg, '👑');
+        const sent = await safeSend(
+          sock,
+          chatId,
+          {
+            text: '*🌙منشن شخص او اكتب تاج🌙*\n*🌙منشن شخص يتحفظله رتبة🌙*\n*🌙تاج لحفظ الرتبة لك انت🌙*'
+          },
+          msg
+        );
+        pendingShopActions.set(actionKey, {
+          type: 'crown_rank',
+          botMsgId: sent?.key?.id || null
+        });
+        return true;
+      }
+
+      case 'صندوق الجوائز': {
+        await reactWithEmoji(sock, chatId, msg, '🎁');
+        const prize = drawWeightedShopPrize();
+        addItemToUserBag(profile, prize.name, 1);
+        savePersistentData();
+        await safeSend(sock, chatId, { text: `*🌙ربحت: ${prize.name} من المتجر🌙*` }, msg);
+        return true;
+      }
+
+      default: {
+        addItemToUserBag(profile, itemName, 1);
+        savePersistentData();
+        await reactWithEmoji(sock, chatId, msg, '❌');
+        await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود معك🌙*' }, msg);
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
 function getMessageText(msg) {
   let m = msg?.message;
   for (let i = 0; i < 5 && m; i++) {
@@ -2423,6 +2844,8 @@ function isBotOwnReply(msg, text) {
     t.includes("تم التبديل لمود Lunar-AI") ||
     t.includes("LUNAR MENU") ||
     t.includes("LUNAR MINIGAMES") ||
+    t.includes("LUNAR SHOP") ||
+    t.includes("LUNAR BAG") ||
     t.includes("تم تفعيل مود") ||
     t.includes("فكك الكلمة") ||
     t.includes("ركب الكلمة") ||
@@ -2575,8 +2998,18 @@ async function handleIncomingMessage(sock, msg) {
   const chatId = msg.key.remoteJid;
   if (!chatId || chatId.endsWith('@newsletter')) return;
 
+  const senderJid = getPrimarySenderJid(msg) || sock.user?.id || '';
   const text = getMessageText(msg);
-  if (!text) return;
+  const unwrappedMsg = unwrapMessage(msg?.message);
+  const isImageMsg = Boolean(unwrappedMsg?.imageMessage);
+
+  // السماح بمرور رسائل الصور فقط إذا كان المستخدم في انتظار إرسال صورة لتغيير اللقب
+  if (!text) {
+    if (isImageMsg && !isChatMuted(chatId)) {
+      await handlePendingShopReply(sock, chatId, msg, senderJid, '');
+    }
+    return;
+  }
 
   if (text.startsWith("__DELETE__::")) {
     const deletedTargetId = text.slice("__DELETE__::".length).trim();
@@ -2590,7 +3023,6 @@ async function handleIncomingMessage(sock, msg) {
 
   const auth = getAuthState(sock, msg);
   const isFromMe = auth.isFromMe;
-  const senderJid = getPrimarySenderJid(msg) || sock.user?.id || '';
   const isStrictAdmin = await isStrictThreeAdmin(sock, chatId, msg);
   const currentMode = getStrictConfiguredMode(chatId);
   const isGuild = currentMode === 'guild';
@@ -2630,6 +3062,14 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (await handleActiveSecretSessionReply(sock, chatId, msg, text)) {
+    return;
+  }
+
+  if (await handlePendingShopReply(sock, chatId, msg, senderJid, text)) {
+    return;
+  }
+
+  if (await handleLunarShopCommands(sock, chatId, msg, senderJid, text)) {
     return;
   }
 
@@ -3140,7 +3580,15 @@ async function handleIncomingMessage(sock, msg) {
     if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
     const targetJid = mentioned[0];
     const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-    getUserProfile(targetJid).warnings.push(Date.now());
+    const targetProfile = getUserProfile(targetJid);
+
+    if (targetProfile.shield) {
+      targetProfile.shield = false;
+      savePersistentData();
+      return void await safeSend(sock, chatId, { text: '*🌙تم حمايتك من الانذار🌙*', mentions: [targetJid] }, msg);
+    }
+
+    targetProfile.warnings.push(Date.now());
     savePersistentData();
     return void await safeSend(sock, chatId, { text: `*🌙تم اعطاء انذار ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
