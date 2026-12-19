@@ -123,14 +123,14 @@ const TST_VIDEO_NAMES = [
 const LUNAR_SHOP_ITEMS = [
   { name: 'طلب ملصقات', price: 100, emoji: '✨' },
   { name: 'تغيير اللقب', price: 250, emoji: '🪪' },
-  { name: 'محو انذار', price: 300, emoji: '📛' },
-  { name: 'درع الحماية', price: 400, emoji: '🛡' },
-  { name: 'مرسوم الانذار', price: 500, emoji: '⚠️' },
-  { name: 'رتبة النجم', price: 800, emoji: '🌟' },
-  { name: 'مقابلة النخبة', price: 1000, emoji: '🎙️' },
-  { name: 'رتبة التاج الملكي', price: 1500, emoji: '👑' },
-  { name: 'صندوق الجوائز', price: 600, emoji: '🎁' },
-  { name: 'بطاقة الحظ', price: 700, emoji: '🍀', maintenance: true }
+  { name: 'محو انذار', price: 500, emoji: '📛' },
+  { name: 'درع الحماية', price: 450, emoji: '🛡' },
+  { name: 'مرسوم الانذار', price: 300, emoji: '⚠️' },
+  { name: 'رتبة النجم',price: 5000, emoji: '🌟' },
+  { name: 'مقابلة النخبة', price: 7500, emoji: '🎙️' },
+  { name: 'رتبة التاج الملكي', price: 10000, emoji: '👑' },
+  { name: 'صندوق الجوائز', price: 500, emoji: '🎁' },
+  { name: 'بطاقة الحظ', price: 250, emoji: '🍀', maintenance: true }
 ];
 
 const pendingShopActions = new Map();
@@ -840,7 +840,7 @@ const NEW_LUNAR_MENU = [
   "*🌙اعلام—علم دولة عشوائي🌙*",
   "*🌙سؤال—فزورة عشوائية🌙*",
   "*🌙كتابة—حكمة عشوائية🌙*",
-  "*🌙شرح—شرح اي لعبة🌙*",
+  "*🌙العاب—قايمة الالعاب🌙*",
   "*🌙🧢اوامر للكل🧢🌙*",
   "*🌙اوامر—معرفة الاوامر🌙*",
   "*🌙بروفايل—فتح بروفايلك🌙*",
@@ -856,6 +856,7 @@ const NEW_LUNAR_GAMES_LIST = [
   "_*🌙تفكيك🌙*_",
   "_*🌙تركيب🌙*_",
   "_*🌙سؤال🌙*_",
+  "_*🌙.شرح لشرح الالعاب🌙*_",
   "_*🌙LUNAR MINIGAMES🌙*_"
 ].join("\n");
 
@@ -2104,7 +2105,7 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
           return true;
         }
         await safeSend(sock, chatId, { text: `*🌙${transcript}🌙*` }, msg);
-        await safeSend(sock, chatId, { text: '*🌙تم تحويل ال[صوت] الى [نص]🌙*' }, msg);
+        await safeSend(sock, chatId, { text: '*🌙تم تحويل الصوت الى نص]🌙*' }, msg);
       } catch (_) {
         await safeSend(sock, chatId, { text: '*🌙تعذر تفريغ الصوت إلى نص حالياً🌙*' }, msg);
       }
@@ -2123,7 +2124,7 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
       return true;
     }
     await safeSend(sock, chatId, { audio: tts.buf, mimetype: tts.mimetype, ptt: true }, msg);
-    await safeSend(sock, chatId, { text: '*🌙تم تحويل ال[نص] الى [صوت]🌙*' }, msg);
+    await safeSend(sock, chatId, { text: '*🌙تم تحويل النص الى صوت]🌙*' }, msg);
     return true;
   }
 
@@ -2579,7 +2580,7 @@ async function handleLunarShopCommands(sock, chatId, msg, senderJid, text) {
   if (text === '.متجر') {
     await reactWithEmoji(sock, chatId, msg, '🏪');
     const lines = LUNAR_SHOP_ITEMS.map((item) => `_*${item.emoji} ${item.name} - ${item.price} LC*_`);
-    const reply = ['_*🌙LUNAR SHOP🌙*_', ...lines, '_*🌙LUNAR SHOP🌙*_'].join('\n');
+    const reply = ['_*🌙LUNAR SHOP🌙*_', همممممم, '_*🌙LUNAR SHOP🌙*_'].join('\n');
     await safeSend(sock, chatId, { text: reply }, msg);
     return true;
   }
