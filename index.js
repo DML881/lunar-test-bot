@@ -2005,51 +2005,127 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-  if (t === '.اضافة فوز' || t.startsWith('.اضافة فوز ')) {
+    if (t === '.اضافة فوز' || t.startsWith('.اضافة فوز ')) {
     await reactWithEmoji(sock, chatId, msg, '🏆');
-    const amount = extractNumberBeforeMention(t, '.اضافة فوز') ?? 1;
+    const rawArg = extractCommandArgsWithoutMentions(t, '.اضافة فوز');
     const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
     const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
     const prof = getUserProfile(targetJid);
-    prof.wins = Number(prof.wins || 0) + amount;
+
+    if (isInfinitySymbol(rawArg)) {
+      prof.infiniteWins = true;
+      prof.wins = '∞';
+      savePersistentData();
+      if (mentioned.length > 0) {
+        await safeSend(sock, chatId, { text: `*🌙تم اضافة ∞ فوز ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+      } else {
+        await safeSend(sock, chatId, { text: '*🌙تم اضافة ∞ فوز لك🌙*' }, msg);
+      }
+      return true;
+    }
+
+    const amount = extractNumberBeforeMention(t, '.اضافة فوز') ?? 1;
+    prof.infiniteWins = false;
+    prof.wins = (isInfinitySymbol(prof.wins) ? 0 : Number(prof.wins || 0)) + amount;
     savePersistentData();
-    await safeSend(sock, chatId, { text: `*🌙تم اضافة فوز ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    if (getMentionedJids(msg).length > 0) {
+      await safeSend(sock, chatId, { text: `*🌙تم اضافة ${amount} فوز ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    } else {
+      await safeSend(sock, chatId, { text: `*🌙تم اضافة ${amount} فوز لك🌙*` }, msg);
+    }
     return true;
   }
 
   if (t === '.خصم فوز' || t.startsWith('.خصم فوز ')) {
     await reactWithEmoji(sock, chatId, msg, '🏆');
-    const amount = extractNumberBeforeMention(t, '.خصم فوز') ?? 1;
+    const rawArg = extractCommandArgsWithoutMentions(t, '.خصم فوز');
     const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
     const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
     const prof = getUserProfile(targetJid);
-    prof.wins = Math.max(0, Number(prof.wins || 0) - amount);
+
+    if (isInfinitySymbol(rawArg)) {
+      prof.infiniteWins = false;
+      prof.wins = 0;
+      savePersistentData();
+      if (getMentionedJids(msg).length > 0) {
+        await safeSend(sock, chatId, { text: `*🌙تم تصفير فوز @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+      } else {
+        await safeSend(sock, chatId, { text: '*🌙تم تصفير فوزك🌙*' }, msg);
+      }
+      return true;
+    }
+
+    const amount = extractNumberBeforeMention(t, '.خصم فوز') ?? 1;
+    prof.infiniteWins = false;
+    prof.wins = Math.max(0, (isInfinitySymbol(prof.wins) ? 0 : Number(prof.wins || 0)) - amount);
     savePersistentData();
-    await safeSend(sock, chatId, { text: `*🌙تم خصم فوز من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    if (getMentionedJids(msg).length > 0) {
+      await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount} فوز من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    } else {
+      await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount} فوز منك🌙*` }, msg);
+    }
     return true;
   }
 
   if (t === '.اضافة ستريك' || t.startsWith('.اضافة ستريك ')) {
     await reactWithEmoji(sock, chatId, msg, '🔥');
-    const amount = extractNumberBeforeMention(t, '.اضافة ستريك') ?? 1;
+    const rawArg = extractCommandArgsWithoutMentions(t, '.اضافة ستريك');
     const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
     const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
     const prof = getUserProfile(targetJid);
-    prof.streak = Number(prof.streak || 0) + amount;
+
+    if (isInfinitySymbol(rawArg)) {
+      prof.infiniteStreak = true;
+      prof.streak = '∞';
+      savePersistentData();
+      if (getMentionedJids(msg).length > 0) {
+        await safeSend(sock, chatId, { text: `*🌙تم اضافة ∞ ستريك ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+      } else {
+        await safeSend(sock, chatId, { text: '*🌙تم اضافة ∞ ستريك لك🌙*' }, msg);
+      }
+      return true;
+    }
+
+    const amount = extractNumberBeforeMention(t, '.اضافة ستريك') ?? 1;
+    prof.infiniteStreak = false;
+    prof.streak = (isInfinitySymbol(prof.streak) ? 0 : Number(prof.streak || 0)) + amount;
     savePersistentData();
-    await safeSend(sock, chatId, { text: `*🌙تم اضافة ستريك ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    if (getMentionedJids(msg).length > 0) {
+      await safeSend(sock, chatId, { text: `*🌙تم اضافة ${amount} ستريك ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    } else {
+      await safeSend(sock, chatId, { text: `*🌙تم اضافة ${amount} ستريك لك🌙*` }, msg);
+    }
     return true;
   }
 
   if (t === '.خصم ستريك' || t.startsWith('.خصم ستريك ')) {
     await reactWithEmoji(sock, chatId, msg, '🔥');
-    const amount = extractNumberBeforeMention(t, '.خصم ستريك') ?? 1;
+    const rawArg = extractCommandArgsWithoutMentions(t, '.خصم ستريك');
     const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
     const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
     const prof = getUserProfile(targetJid);
-    prof.streak = Math.max(0, Number(prof.streak || 0) - amount);
+
+    if (isInfinitySymbol(rawArg)) {
+      prof.infiniteStreak = false;
+      prof.streak = 0;
+      savePersistentData();
+      if (getMentionedJids(msg).length > 0) {
+        await safeSend(sock, chatId, { text: `*🌙تم تصفير ستريك @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+      } else {
+        await safeSend(sock, chatId, { text: '*🌙تم تصفير ستريكك🌙*' }, msg);
+      }
+      return true;
+    }
+
+    const amount = extractNumberBeforeMention(t, '.خصم ستريك') ?? 1;
+    prof.infiniteStreak = false;
+    prof.streak = Math.max(0, (isInfinitySymbol(prof.streak) ? 0 : Number(prof.streak || 0)) - amount);
     savePersistentData();
-    await safeSend(sock, chatId, { text: `*🌙تم خصم ستريك من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    if (getMentionedJids(msg).length > 0) {
+      await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount} ستريك من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    } else {
+      await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount} ستريك منك🌙*` }, msg);
+    }
     return true;
   }
 
