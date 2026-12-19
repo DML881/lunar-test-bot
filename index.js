@@ -2005,8 +2005,9 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     return true;
   }
 
-    if (t === '.اضافة فوز' || t.startsWith('.اضافة فوز ')) {
+      if (t === '.اضافة فوز' || t.startsWith('.اضافة فوز ')) {
     await reactWithEmoji(sock, chatId, msg, '🏆');
+    const mentioned = getMentionedJids(msg);
     const rawArg = extractCommandArgsWithoutMentions(t, '.اضافة فوز');
     const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
     const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
