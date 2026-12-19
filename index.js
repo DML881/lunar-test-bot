@@ -306,6 +306,77 @@ function pickWeightedTstVideoBuffer(chatId = null) {
 
   return getSukunaReplacementBuffer();
 }
+function getOrderedTstVideoNames() {
+  const baseList = Array.isArray(TST_VIDEO_NAMES) ? TST_VIDEO_NAMES : [];
+  const preferredOrder = ['Ss.mp4', 'Ss2.mp4', 'Ss3.mp4'];
+  const ordered = [];
+  const seen = new Set();
+
+  for (const name of preferredOrder) {
+    const match = baseList.find((n) => String(n).toLowerCase() === name.toLowerCase()) || name;
+    const key = String(match).toLowerCase();
+    if (!seen.has(key) && !BLOCKED_VIDEO_NAMES.has(key)) {
+      seen.add(key);
+      ordered.push(match);
+    }
+  }
+
+  for (const name of baseList) {
+    const key = String(name).toLowerCase();
+    if (!seen.has(key) && !BLOCKED_VIDEO_NAMES.has(key)) {
+      seen.add(key);
+      ordered.push(name);
+    }
+  }
+
+  return ordered;
+}
+
+function findTstVideoFileByName(targetName) {
+  const lowTarget = String(targetName || '').toLowerCase();
+  const folders = getTstFolderCandidates().filter((dir) => {
+    try {
+      return fs.existsSync(dir) && fs.statSync(dir).isDirectory();
+    } catch (_) {
+      return false;
+    }
+  });
+
+  for (const dir of folders) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch (_) {
+      continue;
+    }
+    const matchedEntry = entries.find((entry) => String(entry).toLowerCase() === lowTarget);
+    if (!matchedEntry) continue;
+    const fullPath = path.join(dir, matchedEntry);
+    const buf = getValidMediaBuffer(fullPath, 1024, MAX_TST_VIDEO_BYTES);
+    if (buf) {
+      return { buf, name: matchedEntry, folder: dir };
+    }
+  }
+
+  return null;
+}
+
+function pickOrderedTstVideoByIndex(indexOneBased) {
+  const orderedNames = getOrderedTstVideoNames();
+  const total = orderedNames.length;
+  const idx = Number(indexOneBased);
+  if (!Number.isInteger(idx) || idx < 1 || idx > total) {
+    return { error: 'out_of_range', total };
+  }
+
+  const chosenName = orderedNames[idx - 1];
+  const found = findTstVideoFileByName(chosenName);
+  if (!found) {
+    return { error: 'missing_file', total, name: chosenName };
+  }
+
+  return { ...found, index: idx, total };
+}
 
 if (!fs.existsSync(AVATARS_DIR)) fs.mkdirSync(AVATARS_DIR, { recursive: true });
 if (!fs.existsSync(MEDIA_TEMP_DIR)) fs.mkdirSync(MEDIA_TEMP_DIR, { recursive: true });
