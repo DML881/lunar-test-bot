@@ -130,7 +130,7 @@ const LUNAR_SHOP_ITEMS = [
   { name: 'مقابلة النخبة', price: 1000, emoji: '🎙️' },
   { name: 'رتبة التاج الملكي', price: 1500, emoji: '👑' },
   { name: 'صندوق الجوائز', price: 600, emoji: '🎁' },
-  { name: 'بطاقة الحظ', price: 700, emoji: '🎴', maintenance: true }
+  { name: 'بطاقة الحظ', price: 700, emoji: '🍀', maintenance: true }
 ];
 
 const pendingShopActions = new Map();
@@ -846,9 +846,7 @@ const NEW_LUNAR_MENU = [
   "*🌙بروفايل—فتح بروفايلك🌙*",
   "*🌙منح @شخص—منح شخص🌙*",
   "*🌙متجر—عرض متجر البوت🌙*",
-  "*🌙حقيبة—عرض حقيبتك🌙*",
-  "*🌙شراء اسم—شراء منتج من المتجر🌙*",
-  "*🌙استعمال اسم—استعمال منتج من حقيبتك🌙*"
+  "*🌙حقيبة—عرض حقيبتك🌙*"
 ].join("\n");
 
 const NEW_LUNAR_GAMES_LIST = [
