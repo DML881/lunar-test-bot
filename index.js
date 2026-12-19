@@ -358,7 +358,6 @@ const GROUP_META_CACHE_TTL_MS = 30 * 1000;
 const activeGames = new Map();
 const processedIds = new Set();
 const botSentMsgIds = new Set();
-const chatModerators = new Map();
 const knownAdminIds = new Set();
 const mutedChats = new Map();
 const gamesBannedChats = new Map();
@@ -552,7 +551,6 @@ function loadPersistentData() {
     users: {}, adminBalance: '0', modes: {},
     modeControl: { activeMode: 'guild', authorized: true },
     extraFounders: [], extraAdmins: [],
-    groupModerators: {},
     secretConfig: { password: null, overrides: {}, customQuestions: [] }
   };
   const primary = tryReadJsonFile(DATA_FILE);
@@ -583,7 +581,6 @@ function loadPersistentData() {
     modeControl: { activeMode: 'guild', authorized: true },
     extraFounders: Array.isArray(source.extraFounders) ? [...new Set(source.extraFounders.map(normalizeDigits).filter(Boolean))] : [],
     extraAdmins: Array.isArray(source.extraAdmins) ? [...new Set(source.extraAdmins.map(normalizeDigits).filter(Boolean))] : [],
-    groupModerators: source.groupModerators && typeof source.groupModerators === 'object' ? source.groupModerators : {},
     secretConfig: {
       password: typeof sec.password === 'string' && sec.password.trim() ? sec.password.trim() : null,
       overrides: sec.overrides && typeof sec.overrides === 'object' ? sec.overrides : {},
@@ -595,7 +592,6 @@ function loadPersistentData() {
 const db = loadPersistentData();
 db.extraFounders = [];
 db.extraAdmins = [];
-if (!db.groupModerators || typeof db.groupModerators !== 'object') db.groupModerators = {};
 if (!db.secretConfig || typeof db.secretConfig !== 'object') db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
 if (!Array.isArray(db.secretConfig.customQuestions)) db.secretConfig.customQuestions = [];
 db.modeControl = { activeMode: 'guild', authorized: true };
@@ -682,7 +678,14 @@ const GAMES_BANNED_MESSAGE = '*🌙الالعاب مقفولة حاليا🌙*';
 const MAX_GAME_ATTEMPTS = 3;
 
 const NEW_LUNAR_MENU = [
-  "*🌙👑اوامر المشرفين👑🌙*",
+  "*🌙👑اوامر المؤسس👑🌙*",
+  "*🌙سكريت—فتح الاوامر السرية🌙*",
+  "*🌙تعيين باس—اضافة باس🌙*",
+  "*🌙ازالة باس—حذف الباس🌙*",
+  "*🌙تعيين سؤال—اضافة سؤال🌙*",
+  "*🌙تعيين اجابة—تغيير اجابة🌙*",
+  "*🌙ازالة سؤال—حذف سؤال🌙*",
+  "*🌙🛡اوامر الأدمن🛡🌙*",
   "*🌙تست—تأكيد ان البوت شغال🌙*",
   "*🌙فلوس رقم—اضافة للادمن🌙*",
   "*🌙خصم رقم—خصم من الادمن🌙*",
@@ -973,73 +976,10 @@ async function finishHeartEventIfNeeded(sock, chatId, quotedMsg) {
 }
 
 // =====================================================
-// =               نظام المشرفين والصلاحيات          =
+// =               نظام الصلاحيات (مؤسس وأدمن فقط)       =
 // =====================================================
-function getChatModSet(chatId) {
-  if (!chatModerators.has(chatId)) chatModerators.set(chatId, new Set());
-  return chatModerators.get(chatId);
-}
-
-function getGroupModStorage(chatId) {
-  if (!db.groupModerators[chatId] || typeof db.groupModerators[chatId] !== 'object') {
-    db.groupModerators[chatId] = {};
-  }
-  return db.groupModerators[chatId];
-}
-
-function isBotGroupModerator(chatId, jid) {
-  if (!chatId || !jid) return false;
-  const key = getUserKey(jid);
-  const num = normalizeId(jid);
-  const memSet = getChatModSet(chatId);
-  if (memSet.has(jid) || (key && memSet.has(key)) || (num && memSet.has(num))) return true;
-  const saved = getGroupModStorage(chatId);
-  return Boolean((key && saved[key]) || (num && saved[num]) || saved[jid]);
-}
-
-function setBotGroupModerator(chatId, jid, enabled) {
-  if (!chatId || !jid) return;
-  const key = getUserKey(jid);
-  const num = normalizeId(jid);
-  const memSet = getChatModSet(chatId);
-  const saved = getGroupModStorage(chatId);
-
-  if (enabled) {
-    if (key) { memSet.add(key); saved[key] = true; }
-    if (num) { memSet.add(num); saved[num] = true; }
-    memSet.add(jid);
-  } else {
-    for (const entry of [...memSet]) {
-      if (entry === jid || (key && entry === key) || (num && normalizeId(entry) === num)) memSet.delete(entry);
-    }
-    if (key) delete saved[key];
-    if (num) delete saved[num];
-    delete saved[jid];
-  }
-  savePersistentData();
-}
-
-async function isWhatsAppGroupAdmin(sock, chatId, senderJid) {
-  if (!chatId || !chatId.endsWith('@g.us') || !senderJid) return false;
-  const meta = await getCachedGroupMetadata(sock, chatId);
-  const participants = meta?.participants || [];
-  const senderNum = normalizeId(senderJid);
-  return participants.some((p) => {
-    const isAdmin = p?.admin === 'admin' || p?.admin === 'superadmin';
-    if (!isAdmin) return false;
-    const ids = [p.id, p.jid, p.lid].filter(Boolean);
-    return ids.some((id) => id === senderJid || (senderNum && normalizeId(id) === senderNum));
-  });
-}
-
 async function canUseAdminCommands(sock, chatId, msg) {
-  if (isPrimaryAdmin(msg, sock)) return true;
-  const candidates = getSenderCandidates(msg, sock);
-  for (const jid of candidates) {
-    if (isBotGroupModerator(chatId, jid)) return true;
-    if (await isWhatsAppGroupAdmin(sock, chatId, jid)) return true;
-  }
-  return false;
+  return isPrimaryAdmin(msg, sock);
 }
 
 async function requireModeratorCommand(sock, chatId, msg, emoji = null) {
@@ -2258,7 +2198,6 @@ async function handleIncomingMessage(sock, msg) {
     if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const m = getMentionedJids(msg);
     if (!m[0]) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
-    setBotGroupModerator(chatId, m[0], true);
     await updateGroupAdminRole(sock, chatId, m[0], 'promote');
     return void await safeSend(sock, chatId, { text: '*🌙تم الاشراف🌙*' }, msg);
   }
@@ -2267,7 +2206,6 @@ async function handleIncomingMessage(sock, msg) {
     if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const m = getMentionedJids(msg);
     if (!m[0]) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
-    setBotGroupModerator(chatId, m[0], false);
     await updateGroupAdminRole(sock, chatId, m[0], 'demote');
     return void await safeSend(sock, chatId, { text: '*🌙تم التنزيل🌙*' }, msg);
   }
