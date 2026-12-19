@@ -47,7 +47,7 @@ const { execFile } = require('child_process');
 // =               اعدادات الصلاحيات والملفات          =
 // =====================================================
 const FOUNDER_ID = '201002707721';
-const SUPERVISOR_ONLY_MESSAGE = '*🌙هذا الامر للمشرفين فقط🌙*';
+const OWNER_ONLY_MESSAGE = '*🌙هذا الامر للمؤسس فقط🌙*';
 
 const FOUNDER_IDENTIFIERS = new Set([
   '201002707721',
@@ -392,6 +392,7 @@ const adminWinEnabledChats = new Map();
 const activeSwitchSessions = new Map();
 const activeSecretSessions = new Map();
 const groupMetaCache = new Map();
+const heartEvents = new Map();
 
 // =====================================================
 // =               حالة الأوامر السرية الـ 14             =
@@ -429,40 +430,19 @@ function saveDeletedMessagesToDisk() {
 
 loadDeletedMessagesFromDisk();
 
-function isGlobalWinLocked(chatId) {
-  return Boolean(globalWinLockedChats.get(chatId));
-}
-
-function setGlobalWinLocked(chatId, locked) {
-  globalWinLockedChats.set(chatId, Boolean(locked));
-}
-
-function isAntiLinkEnabled(chatId) {
-  return Boolean(antiLinkChats.get(chatId));
-}
-
-function setAntiLinkEnabled(chatId, enabled) {
-  antiLinkChats.set(chatId, Boolean(enabled));
-}
+function isGlobalWinLocked(chatId) { return Boolean(globalWinLockedChats.get(chatId)); }
+function setGlobalWinLocked(chatId, locked) { globalWinLockedChats.set(chatId, Boolean(locked)); }
+function isAntiLinkEnabled(chatId) { return Boolean(antiLinkChats.get(chatId)); }
+function setAntiLinkEnabled(chatId, enabled) { antiLinkChats.set(chatId, Boolean(enabled)); }
 
 function recordIncomingMessageForDeleteLog(chatId, msg, text) {
   if (!chatId || !msg?.key?.id) return;
   const cleanText = String(text || '').trim();
   if (!cleanText) return;
-  if (!messageHistoryStore.has(chatId)) {
-    messageHistoryStore.set(chatId, new Map());
-  }
+  if (!messageHistoryStore.has(chatId)) messageHistoryStore.set(chatId, new Map());
   const chatMap = messageHistoryStore.get(chatId);
-  chatMap.set(msg.key.id, {
-    id: msg.key.id,
-    text: cleanText,
-    sender: getPrimarySenderJid(msg),
-    ts: Date.now()
-  });
-  if (chatMap.size > 400) {
-    const oldestKey = chatMap.keys().next().value;
-    chatMap.delete(oldestKey);
-  }
+  chatMap.set(msg.key.id, { id: msg.key.id, text: cleanText, sender: getPrimarySenderJid(msg), ts: Date.now() });
+  if (chatMap.size > 400) chatMap.delete(chatMap.keys().next().value);
 }
 
 function recordDeletedMessage(chatId, targetMsgId, fallbackText = null) {
@@ -471,18 +451,10 @@ function recordDeletedMessage(chatId, targetMsgId, fallbackText = null) {
   const found = targetMsgId && chatMap ? chatMap.get(targetMsgId) : null;
   const finalText = String(found?.text || fallbackText || '').trim();
   if (!finalText) return;
-
-  if (!deletedMessagesStore.has(chatId)) {
-    deletedMessagesStore.set(chatId, []);
-  }
+  if (!deletedMessagesStore.has(chatId)) deletedMessagesStore.set(chatId, []);
   const list = deletedMessagesStore.get(chatId);
-  list.push({
-    text: finalText,
-    ts: Date.now()
-  });
-  if (list.length > 100) {
-    deletedMessagesStore.set(chatId, list.slice(-100));
-  }
+  list.push({ text: finalText, ts: Date.now() });
+  if (list.length > 100) deletedMessagesStore.set(chatId, list.slice(-100));
   saveDeletedMessagesToDisk();
 }
 
@@ -508,14 +480,10 @@ async function getCachedGroupMetadata(sock, chatId) {
   if (!chatId || !chatId.endsWith('@g.us') || !sock?.groupMetadata) return null;
   const now = Date.now();
   const cached = groupMetaCache.get(chatId);
-  if (cached && now - cached.ts < GROUP_META_CACHE_TTL_MS) {
-    return cached.data;
-  }
+  if (cached && now - cached.ts < GROUP_META_CACHE_TTL_MS) return cached.data;
   try {
     const data = await sock.groupMetadata(chatId);
-    if (data) {
-      groupMetaCache.set(chatId, { ts: now, data });
-    }
+    if (data) groupMetaCache.set(chatId, { ts: now, data });
     return data;
   } catch (_) {
     return cached?.data || null;
@@ -545,9 +513,7 @@ function parsePositiveBigInt(raw) {
   try {
     const val = BigInt(cleaned);
     return val > 0n ? val : null;
-  } catch (_) {
-    return null;
-  }
+  } catch (_) { return null; }
 }
 
 function toBigIntSafe(val) {
@@ -558,9 +524,7 @@ function toBigIntSafe(val) {
   try {
     const n = BigInt(cleaned);
     return n >= 0n ? n : 0n;
-  } catch (_) {
-    return 0n;
-  }
+  } catch (_) { return 0n; }
 }
 
 function isUserInfiniteMoney(profile) {
@@ -587,9 +551,7 @@ function tryReadJsonFile(filePath) {
     const raw = fs.readFileSync(filePath, 'utf8');
     if (!raw || !raw.trim()) return null;
     return JSON.parse(raw);
-  } catch (_) {
-    return null;
-  }
+  } catch (_) { return null; }
 }
 
 function mergeUserEntry(target, incoming) {
@@ -599,8 +561,7 @@ function mergeUserEntry(target, incoming) {
   if (incoming.avatarPath && fs.existsSync(incoming.avatarPath)) target.avatarPath = incoming.avatarPath;
 
   if (isInfinitySymbol(incoming.money) || incoming.infiniteMoney) {
-    target.infiniteMoney = true;
-    target.money = '∞';
+    target.infiniteMoney = true; target.money = '∞';
   } else if (!target.infiniteMoney) {
     const tVal = toBigIntSafe(target.money);
     const iVal = toBigIntSafe(incoming.money);
@@ -608,44 +569,30 @@ function mergeUserEntry(target, incoming) {
   }
 
   if (isInfinitySymbol(incoming.streak) || incoming.infiniteStreak) {
-    target.infiniteStreak = true;
-    target.streak = '∞';
+    target.infiniteStreak = true; target.streak = '∞';
   } else if (!target.infiniteStreak && typeof incoming.streak === 'number' && incoming.streak > Number(target.streak || 0)) {
     target.streak = incoming.streak;
   }
 
   if (isInfinitySymbol(incoming.wins) || incoming.infiniteWins) {
-    target.infiniteWins = true;
-    target.wins = '∞';
+    target.infiniteWins = true; target.wins = '∞';
   } else if (!target.infiniteWins && typeof incoming.wins === 'number' && incoming.wins > Number(target.wins || 0)) {
     target.wins = incoming.wins;
   }
 
-  if (incoming.infiniteWarnings) {
-    target.infiniteWarnings = true;
-  }
-
+  if (incoming.infiniteWarnings) target.infiniteWarnings = true;
   if (Array.isArray(incoming.warnings) && incoming.warnings.length > target.warnings.length) target.warnings = incoming.warnings;
-  if (incoming.bag && typeof incoming.bag === 'object') {
-    target.bag = { ...(target.bag || {}), ...incoming.bag };
-  }
+  if (incoming.bag && typeof incoming.bag === 'object') target.bag = { ...(target.bag || {}), ...incoming.bag };
   if (typeof incoming.shield === 'boolean') target.shield = incoming.shield;
   return target;
 }
 
 function loadPersistentData() {
   const empty = {
-    users: {},
-    adminBalance: '0',
-    modes: {},
+    users: {}, adminBalance: '0', modes: {},
     modeControl: { activeMode: 'guild', authorized: true },
-    extraFounders: [],
-    extraAdmins: [],
-    secretConfig: {
-      password: null,
-      overrides: {},
-      customQuestions: []
-    }
+    extraFounders: [], extraAdmins: [],
+    secretConfig: { password: null, overrides: {}, customQuestions: [] }
   };
   const primary = tryReadJsonFile(DATA_FILE);
   const backup = tryReadJsonFile(BACKUP_DATA_FILE);
@@ -672,16 +619,9 @@ function loadPersistentData() {
     users: mergedUsers,
     adminBalance: source.adminBalance !== undefined ? String(source.adminBalance) : '0',
     modes: source.modes && typeof source.modes === 'object' ? source.modes : {},
-    modeControl: {
-      activeMode: 'guild',
-      authorized: true
-    },
-    extraFounders: Array.isArray(source.extraFounders)
-      ? [...new Set(source.extraFounders.map(normalizeDigits).filter(Boolean))]
-      : [],
-    extraAdmins: Array.isArray(source.extraAdmins)
-      ? [...new Set(source.extraAdmins.map(normalizeDigits).filter(Boolean))]
-      : [],
+    modeControl: { activeMode: 'guild', authorized: true },
+    extraFounders: Array.isArray(source.extraFounders) ? [...new Set(source.extraFounders.map(normalizeDigits).filter(Boolean))] : [],
+    extraAdmins: Array.isArray(source.extraAdmins) ? [...new Set(source.extraAdmins.map(normalizeDigits).filter(Boolean))] : [],
     secretConfig: {
       password: typeof sec.password === 'string' && sec.password.trim() ? sec.password.trim() : null,
       overrides: sec.overrides && typeof sec.overrides === 'object' ? sec.overrides : {},
@@ -693,12 +633,8 @@ function loadPersistentData() {
 const db = loadPersistentData();
 db.extraFounders = [];
 db.extraAdmins = [];
-if (!db.secretConfig || typeof db.secretConfig !== 'object') {
-  db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
-}
-if (!Array.isArray(db.secretConfig.customQuestions)) {
-  db.secretConfig.customQuestions = [];
-}
+if (!db.secretConfig || typeof db.secretConfig !== 'object') db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
+if (!Array.isArray(db.secretConfig.customQuestions)) db.secretConfig.customQuestions = [];
 db.modeControl = { activeMode: 'guild', authorized: true };
 
 function savePersistentData() {
@@ -713,9 +649,7 @@ function savePersistentData() {
 savePersistentData();
 
 function getStrictConfiguredMode(chatId) {
-  if (chatId && db.modes && (db.modes[chatId] === 'basic' || db.modes[chatId] === 'guild')) {
-    return db.modes[chatId];
-  }
+  if (chatId && db.modes && (db.modes[chatId] === 'basic' || db.modes[chatId] === 'guild')) return db.modes[chatId];
   return 'guild';
 }
 
@@ -723,13 +657,8 @@ function applyAuthorizedMode(mode, chatId = null) {
   const normalized = mode === 'basic' ? 'basic' : 'guild';
   db.modeControl = { activeMode: normalized, authorized: true };
   if (!db.modes || typeof db.modes !== 'object') db.modes = {};
-  if (chatId) {
-    db.modes[chatId] = normalized;
-  } else {
-    for (const k of Object.keys(db.modes)) {
-      db.modes[k] = normalized;
-    }
-  }
+  if (chatId) db.modes[chatId] = normalized;
+  else for (const k of Object.keys(db.modes)) db.modes[k] = normalized;
   savePersistentData();
   return normalized;
 }
@@ -767,58 +696,39 @@ function getUserProfile(jid) {
   if (!u.bag || typeof u.bag !== 'object') u.bag = {};
   if (typeof u.shield !== 'boolean') u.shield = false;
 
-  if (isInfinitySymbol(u.money)) {
-    u.infiniteMoney = true; u.money = '∞';
-  } else {
-    u.infiniteMoney = Boolean(u.infiniteMoney);
-    u.money = u.infiniteMoney ? '∞' : toBigIntSafe(u.money).toString();
-  }
+  if (isInfinitySymbol(u.money)) { u.infiniteMoney = true; u.money = '∞'; }
+  else { u.infiniteMoney = Boolean(u.infiniteMoney); u.money = u.infiniteMoney ? '∞' : toBigIntSafe(u.money).toString(); }
 
-  if (isInfinitySymbol(u.streak) || u.infiniteStreak) {
-    u.infiniteStreak = true; u.streak = '∞';
-  } else {
-    u.streak = Number(u.streak) || 0;
-  }
+  if (isInfinitySymbol(u.streak) || u.infiniteStreak) { u.infiniteStreak = true; u.streak = '∞'; }
+  else { u.streak = Number(u.streak) || 0; }
 
-  if (isInfinitySymbol(u.wins) || u.infiniteWins) {
-    u.infiniteWins = true; u.wins = '∞';
-  } else {
-    u.wins = Number(u.wins) || 0;
-  }
+  if (isInfinitySymbol(u.wins) || u.infiniteWins) { u.infiniteWins = true; u.wins = '∞'; }
+  else { u.wins = Number(u.wins) || 0; }
 
   u.infiniteWarnings = Boolean(u.infiniteWarnings);
-
   if (typeof u.dailyMsgs !== 'number') u.dailyMsgs = Number(u.dailyMsgs) || 0;
   if (!u.streakWindowStart) u.streakWindowStart = Date.now();
   const now = Date.now();
   const filtered = u.warnings.filter((ts) => now - ts < THREE_DAYS_MS);
-  if (filtered.length !== u.warnings.length) {
-    u.warnings = filtered;
-    savePersistentData();
-  }
+  if (filtered.length !== u.warnings.length) { u.warnings = filtered; savePersistentData(); }
   return u;
 }
 
 function findUserByTitle(titleQuery) {
   const qNorm = normalizeGameText(titleQuery);
   if (!qNorm || !db.users || typeof db.users !== 'object') return null;
-
   for (const [key, prof] of Object.entries(db.users)) {
     if (!prof || !prof.title) continue;
     if (normalizeGameText(prof.title) === qNorm) {
-      const jid = String(key).includes('@') ? key : `${normalizeId(key) || key}@s.whatsapp.net`;
-      return { jid, key, profile: prof };
+      return { jid: String(key).includes('@') ? key : `${normalizeId(key) || key}@s.whatsapp.net`, key, profile: prof };
     }
   }
-
   for (const [key, prof] of Object.entries(db.users)) {
     if (!prof || !prof.title) continue;
     if (normalizeGameText(prof.title).includes(qNorm)) {
-      const jid = String(key).includes('@') ? key : `${normalizeId(key) || key}@s.whatsapp.net`;
-      return { jid, key, profile: prof };
+      return { jid: String(key).includes('@') ? key : `${normalizeId(key) || key}@s.whatsapp.net`, key, profile: prof };
     }
   }
-
   return null;
 }
 
@@ -827,13 +737,14 @@ const GAMES_BANNED_MESSAGE = '*🌙الالعاب مقفولة حاليا🌙*';
 const MAX_GAME_ATTEMPTS = 3;
 
 const NEW_LUNAR_MENU = [
-  "*🌙👑اوامر المشرفين👑🌙*",
+  "*🌙👑اوامر المؤسس👑🌙*",
   "*🌙سكريت—فتح الاوامر السرية🌙*",
   "*🌙تعيين باس—اضافة باسورد🌙*",
   "*🌙ازالة الباس—ازالة الباسورد🌙*",
   "*🌙تعيين اجابة—تغيير اجابة🌙*",
   "*🌙تعيين سؤال—اضافة سؤال🌙*",
   "*🌙ازالة سؤال—حذف سؤال🌙*",
+  "*🌙🛡اوامر الأدمن🛡🌙*",
   "*🌙تست—تأكيد ان البوت شغال🌙*",
   "*🌙فلوس رقم—اضافة للادمن🌙*",
   "*🌙خصم رقم—خصم من الادمن🌙*",
@@ -866,6 +777,8 @@ const NEW_LUNAR_MENU = [
   "*🌙اغنية اسم—معلومات اغنية🌙*",
   "*🌙صور اسم—عشر صور للطلب🌙*",
   "*🌙سويتش—فتح مود الAI🌙*",
+  "*🌙فعالية القلوب—فتح فعالية القلوب🌙*",
+  "*🌙بدء الفعالية—بدء فعالية القلوب🌙*",
   "*🌙🎮اوامر الالعاب🎮🌙*",
   "*🌙تفكيك—تفكيك اسم شخصية🌙*",
   "*🌙تركيب—تركيب اسم شخصية🌙*",
@@ -878,7 +791,9 @@ const NEW_LUNAR_MENU = [
   "*🌙بروفايل—فتح بروفايلك🌙*",
   "*🌙منح @شخص—منح شخص🌙*",
   "*🌙متجر—فتح قائمة المتجر🌙*",
-  "*🌙حقيبة—فتح حقيبتك لمعرفة ما فيها🌙*"
+  "*🌙حقيبة—فتح حقيبتك لمعرفة ما فيها🌙*",
+  "*🌙مشاركة—مشاركة فالفعالية🌙*",
+  "*🌙خصم قلب—خصم قلب من شخص🌙*"
 ].join("\n");
 
 const NEW_LUNAR_GAMES_LIST = [
@@ -957,6 +872,129 @@ const LUNAR_QUOTES = [
 
 const activeMinigameRounds = new Map();
 
+// =====================================================
+// =               نظام فعالية القلوب (20 خانة)          =
+// =====================================================
+const HEART_SLOT_META = [
+  { num: '①', color: '💛' }, { num: '②', color: '🧡' }, { num: '③', color: '💙' }, { num: '④', color: '🩵' },
+  { num: '⑤', color: '💚' }, { num: '⑥', color: '🤍' }, { num: '⑦', color: '🩶' }, { num: '⑧', color: '🩷' },
+  { num: '⑨', color: '🤎' }, { num: '⑩', color: '💜' }, { num: '⑪', color: '❤' }, { num: '⑫', color: '🩷' },
+  { num: '⑬', color: '🖤' }, { num: '⑭', color: '💖' }, { num: '⑮', color: '💗' }, { num: '⑯', color: '💝' },
+  { num: '⑰', color: '💓' }, { num: '⑱', color: '💘' }, { num: '⑲', color: '❤️‍🔥' }, { num: '⑳', color: '❤️‍🩹' }
+];
+
+function getHostDisplayName(senderJid) {
+  const prof = getUserProfile(senderJid);
+  if (prof?.title && String(prof.title).trim()) return String(prof.title).trim();
+  const num = normalizeId(senderJid);
+  return num || 'المؤسس';
+}
+
+function createEmptyHeartSlots() {
+  return HEART_SLOT_META.map((meta, idx) => ({
+    index: idx, num: meta.num, color: meta.color,
+    title: '…لقب…', jid: null, hearts: 3, eliminated: false
+  }));
+}
+
+function buildHeartEventBoardText(ev) {
+  const lines = [
+    '*🌙💛فعالية قلوب مملكة 𝐿𝑢𝑛𝑎𝑟💛🌙*',
+    `*🌙الـمـقـ👤ـدم: 〔 ${ev.hostName} 〕🌙*`,
+    '*🌙💛اسـمـاء الـمـشـاركـيـن💛🌙*'
+  ];
+  for (const slot of ev.slots) {
+    const label = slot.jid ? `…${slot.title}…` : '…لقب…';
+    const heartsCount = slot.jid ? Math.max(0, Number(slot.hearts) || 0) : 3;
+    const heartsStr = heartsCount > 0 ? slot.color.repeat(heartsCount) : '💔';
+    lines.push(`*🌙${slot.num}〔 ${label} 〕${heartsStr}🌙*`);
+  }
+  lines.push('*🌙تــوقـ✍︎ـيــع🌙*', '*🌙𝑳𝒖𝒏𝒂𝒓 𝑲𝒊𝒏𝒈𝒅𝒐𝒎🌙*');
+  return lines.join('\n');
+}
+
+function awardLunarCoinsOnly(jid, amount) {
+  if (!jid) return;
+  const prof = getUserProfile(jid);
+  if (!isUserInfiniteMoney(prof)) {
+    prof.money = (toBigIntSafe(prof.money) + BigInt(amount)).toString();
+  }
+  savePersistentData();
+}
+
+function getAliveHeartParticipants(ev) {
+  return (ev?.slots || []).filter((s) => s.jid && (Number(s.hearts) || 0) > 0);
+}
+
+function getAllHeartParticipants(ev) {
+  return (ev?.slots || []).filter((s) => s.jid);
+}
+
+async function startRandomHeartEventRound(sock, chatId, quotedMsg) {
+  const ev = heartEvents.get(chatId);
+  if (!ev || !ev.started || ev.finished) return;
+  const gameTypes = ['tafkik', 'tarkib', 'flag', 'riddle', 'typing'];
+  const pick = gameTypes[Math.floor(Math.random() * gameTypes.length)];
+
+  if (pick === 'tafkik') {
+    const chosen = characters[Math.floor(Math.random() * characters.length)];
+    activeGames.set(chatId, { type: 'tafkik', label: 'تفكيك', answer: formatSpaced(chosen), attempts: new Map(), onlyAdmin: false, isHeartEventRound: true });
+    await safeSend(sock, chatId, { text: `*🌙فكك الكلمة🌙*\n*🌙${chosen}🌙*` }, quotedMsg);
+    return;
+  }
+  if (pick === 'tarkib') {
+    const chosen = characters[Math.floor(Math.random() * characters.length)];
+    activeGames.set(chatId, { type: 'tarkib', label: 'تركيب', answer: chosen, attempts: new Map(), onlyAdmin: false, isHeartEventRound: true });
+    await safeSend(sock, chatId, { text: `*🌙ركب الكلمة🌙*\n*🌙${formatSpaced(chosen)}🌙*` }, quotedMsg);
+    return;
+  }
+  if (pick === 'flag') {
+    const chosenFlag = flagsList[Math.floor(Math.random() * flagsList.length)];
+    activeGames.set(chatId, { type: 'flag', label: 'اعلام', answer: chosenFlag.name, attempts: new Map(), onlyAdmin: false, isHeartEventRound: true });
+    await safeSend(sock, chatId, { text: `*🌙ما هو هذا العلم🌙*\n*🌙${chosenFlag.flag}🌙*` }, quotedMsg);
+    return;
+  }
+  if (pick === 'riddle') {
+    const riddle = LUNAR_RIDDLES[Math.floor(Math.random() * LUNAR_RIDDLES.length)];
+    activeMinigameRounds.set(chatId, { type: 'riddle', answers: riddle.a, displayAnswer: riddle.a[0], attempts: new Map(), startedAt: Date.now(), isHeartEventRound: true });
+    await safeSend(sock, chatId, { text: `*🌙ما هي الاجابة🌙*\n*🌙${riddle.q}🌙*` }, quotedMsg);
+    return;
+  }
+  const quote = LUNAR_QUOTES[Math.floor(Math.random() * LUNAR_QUOTES.length)];
+  activeMinigameRounds.set(chatId, { type: 'typing', target: quote, attempts: new Map(), startedAt: Date.now(), isHeartEventRound: true });
+  await safeSend(sock, chatId, { text: `*🌙اكتب الجملة🌙*\n*🌙${quote}🌙*` }, quotedMsg);
+}
+
+async function finishHeartEventIfNeeded(sock, chatId, quotedMsg) {
+  const ev = heartEvents.get(chatId);
+  if (!ev || !ev.started || ev.finished) return false;
+  const alive = getAliveHeartParticipants(ev);
+  if (alive.length > 1) return false;
+
+  ev.finished = true;
+  ev.started = false;
+  activeGames.delete(chatId);
+  activeMinigameRounds.delete(chatId);
+
+  const winner = alive[0] || getAllHeartParticipants(ev)[0];
+  const allParticipants = getAllHeartParticipants(ev);
+  const others = winner ? allParticipants.filter((p) => p.index !== winner.index) : [];
+
+  if (winner?.jid) awardLunarCoinsOnly(winner.jid, 500);
+  for (const p of others) { if (p?.jid) awardLunarCoinsOnly(p.jid, 100); }
+
+  const lines = [
+    '*🌙💛فائز فعالية القلوب💛🌙*',
+    `*🌙💛الفائز: ${winner ? winner.title : 'لا يوجد'}💛🌙*`,
+    '*🌙💛الجائزة: 500LC💛🌙*',
+    '*🌙💛باقي المشاركين💛🌙*',
+    ...(others.length > 0 ? others.map((p) => `*🌙💛${p.title}💛🌙*`) : ['*🌙💛لا يوجد🌙💛*']),
+    '*🌙💛جائزتهم: 100LC💛🌙*'
+  ];
+  await safeSend(sock, chatId, { text: lines.join('\n') }, quotedMsg);
+  return true;
+}
+
 function getChatModSet(chatId) {
   if (!chatModerators.has(chatId)) chatModerators.set(chatId, new Set());
   return chatModerators.get(chatId);
@@ -995,14 +1033,9 @@ function setAdminWinEnabled(chatId, enabled) { adminWinEnabledChats.set(chatId, 
 
 function getSenderCandidates(msg, sock) {
   const raw = [
-    msg?.key?.participant,
-    msg?.key?.participantPn,
-    msg?.key?.participantLid,
-    msg?.key?.remoteJid,
-    msg?.key?.remoteJidAlt,
-    msg?.participant
+    msg?.key?.participant, msg?.key?.participantPn, msg?.key?.participantLid,
+    msg?.key?.remoteJid, msg?.key?.remoteJidAlt, msg?.participant
   ].filter(Boolean);
-
   if (msg?.key?.fromMe) {
     if (sock?.user?.id) raw.push(sock.user.id);
     if (sock?.user?.lid) raw.push(sock.user.lid);
@@ -1019,51 +1052,13 @@ function getAuthState(sock, msg) {
   const candidates = getSenderCandidates(msg, sock);
   let isFromOwner = false;
   let isFromAdmin = false;
-
   for (const id of candidates) {
     const num = normalizeId(id);
     if (!num) continue;
     if (FOUNDER_IDENTIFIERS.has(num) || OWNER_IDS.has(num)) isFromOwner = true;
-    if (STRICT_ADMIN_NUMBERS.has(num) || ADMIN_NUMBERS.has(num)) {
-      isFromAdmin = true;
-    }
+    if (STRICT_ADMIN_NUMBERS.has(num) || ADMIN_NUMBERS.has(num)) isFromAdmin = true;
   }
-
-  return {
-    isFromMe,
-    isFromOwner,
-    isFromAdmin,
-    ok: Boolean(isFromOwner || isFromAdmin)
-  };
-}
-
-async function isGroupSupervisor(sock, chatId, msg) {
-  const auth = getAuthState(sock, msg);
-  if (auth.isFromMe) return true;
-
-  const candidates = getSenderCandidates(msg, sock);
-  const candidateNums = new Set(candidates.map(normalizeId).filter(Boolean));
-
-  if (chatId && chatId.endsWith('@g.us')) {
-    const meta = await getCachedGroupMetadata(sock, chatId);
-    const participants = Array.isArray(meta?.participants) ? meta.participants : [];
-    for (const p of participants) {
-      const isMod = Boolean(p?.admin === 'admin' || p?.admin === 'superadmin');
-      if (!isMod) continue;
-      const pNum = normalizeId(p?.id || p?.jid || p?.lid || '');
-      if (candidates.includes(p?.id) || (pNum && candidateNums.has(pNum))) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  return auth.ok;
-}
-
-async function denySupervisorOnly(sock, chatId, msg) {
-  await reactWithEmoji(sock, chatId, msg, '❌');
-  await safeSend(sock, chatId, { text: SUPERVISOR_ONLY_MESSAGE }, msg);
+  return { isFromMe, isFromOwner, isFromAdmin, ok: Boolean(isFromOwner || isFromAdmin) };
 }
 
 function registerAdminIfMatched(msg, sock) {
@@ -1071,9 +1066,7 @@ function registerAdminIfMatched(msg, sock) {
   if (st.ok) {
     for (const jid of getSenderCandidates(msg, sock)) {
       const num = normalizeId(jid);
-      if (num && STRICT_ADMIN_NUMBERS.has(num)) {
-        knownAdminIds.add(num);
-      }
+      if (num && STRICT_ADMIN_NUMBERS.has(num)) knownAdminIds.add(num);
     }
   }
 }
@@ -1101,13 +1094,8 @@ function getContextInfo(msg) {
   return m ? (m.extendedTextMessage?.contextInfo || m.imageMessage?.contextInfo || null) : null;
 }
 function getQuotedStanzaId(msg) { return getContextInfo(msg)?.stanzaId || null; }
-function getQuotedMessageObject(msg) {
-  return unwrapMessage(getContextInfo(msg)?.quotedMessage) || null;
-}
-function getQuotedAudioMessage(msg) {
-  const quoted = getQuotedMessageObject(msg);
-  return quoted?.audioMessage || null;
-}
+function getQuotedMessageObject(msg) { return unwrapMessage(getContextInfo(msg)?.quotedMessage) || null; }
+function getQuotedAudioMessage(msg) { return getQuotedMessageObject(msg)?.audioMessage || null; }
 function getQuotedTextFromMessage(msg) {
   const quoted = getQuotedMessageObject(msg);
   if (!quoted) return '';
@@ -1121,33 +1109,25 @@ function getMentionedJids(msg) {
   const ctx = getContextInfo(msg);
   return Array.isArray(ctx?.mentionedJid) && ctx.mentionedJid.length > 0 ? ctx.mentionedJid : [];
 }
-function getQuotedImageMessage(msg) {
-  const quoted = unwrapMessage(getContextInfo(msg)?.quotedMessage);
-  return quoted?.imageMessage || null;
-}
-function isAuthorizedMod(chatId, msg, sock) {
-  return isPrimaryAdmin(msg, sock);
-}
-
-async function isStrictThreeAdmin(sock, chatId, msg) {
-  return await isGroupSupervisor(sock, chatId, msg);
-}
+function getQuotedImageMessage(msg) { return unwrapMessage(getContextInfo(msg)?.quotedMessage)?.imageMessage || null; }
+function isAuthorizedMod(chatId, msg, sock) { return isPrimaryAdmin(msg, sock); }
+function isStrictThreeAdmin(msg, sock) { return isPrimaryAdmin(msg, sock); }
 
 function canPlayGamesInChat(chatId, msg, isFromMe, sock) {
   const senderJid = getPrimarySenderJid(msg);
   if (isUserBannedFromGames(chatId, senderJid)) return false;
-  if (areGamesBanned(chatId)) {
-    return Boolean(isAuthorizedMod(chatId, msg, sock));
-  }
+  if (areGamesBanned(chatId)) return Boolean(isAuthorizedMod(chatId, msg, sock));
   return true;
 }
+
 function shouldCountWinForSender(chatId, msg, isFromMe, sock) {
+  const ev = heartEvents.get(chatId);
+  if (ev && ev.started && !ev.finished) return false;
   if (isGlobalWinLocked(chatId)) return false;
-  if (isAuthorizedMod(chatId, msg, sock)) {
-    return isAdminWinEnabled(chatId);
-  }
+  if (isAuthorizedMod(chatId, msg, sock)) return isAdminWinEnabled(chatId);
   return true;
 }
+
 async function resolveGroupTargetJid(sock, chatId, targetJid) {
   if (!chatId.endsWith('@g.us')) return targetJid;
   const meta = await getCachedGroupMetadata(sock, chatId);
@@ -1177,15 +1157,8 @@ async function kickAllExceptAdminsAndBot(sock, chatId) {
   try {
     const meta = await getCachedGroupMetadata(sock, chatId);
     const botNum = normalizeId(sock.user?.id || '');
-    const protectedNums = new Set([
-      ...KICK_EXEMPT_NUMBERS,
-      botNum
-    ].filter(Boolean));
-    const toKick = (meta?.participants || []).map((p) => p.id).filter((jid) => {
-      if (!jid) return false;
-      const num = normalizeId(jid);
-      return !(num && protectedNums.has(num));
-    });
+    const protectedNums = new Set([...KICK_EXEMPT_NUMBERS, botNum].filter(Boolean));
+    const toKick = (meta?.participants || []).map((p) => p.id).filter((jid) => jid && !(normalizeId(jid) && protectedNums.has(normalizeId(jid))));
     for (const targetJid of toKick) {
       try { await sock.groupParticipantsUpdate(chatId, [targetJid], 'remove'); } catch (_) {}
     }
@@ -1223,11 +1196,7 @@ function cleanSongTitle(rawTitle, fallbackQuery) {
 async function fetchSongDetails(query) {
   const cleanQuery = String(query || "").replace(/^\.اغنية\s*/i, "").trim();
   const stdout = await runCommand("yt-dlp", [
-    "ytsearch1:" + cleanQuery,
-    "--flat-playlist",
-    "--dump-json",
-    "--no-warnings",
-    "--no-playlist"
+    "ytsearch1:" + cleanQuery, "--flat-playlist", "--dump-json", "--no-warnings", "--no-playlist"
   ], 25000);
   const firstLine = stdout.trim().split("\n").find((l) => l.trim().startsWith("{"));
   if (!firstLine) throw new Error("no_result");
@@ -1235,17 +1204,12 @@ async function fetchSongDetails(query) {
   const videoId = item?.id ? String(item.id).trim() : null;
   const videoUrl = item?.webpage_url || item?.url || (videoId ? "https://www.youtube.com/watch?v=" + videoId : null);
   if (!videoUrl) throw new Error("missing_url");
-
-  const rawTitle = item?.title || cleanQuery;
-  const title = cleanSongTitle(rawTitle, cleanQuery);
-  const singer = item?.uploader
-    ? String(item.uploader).trim().replace(/\s*-\s*Topic$/i, "")
-    : (item?.channel ? String(item.channel).trim() : "غير معروف");
+  const title = cleanSongTitle(item?.title || cleanQuery, cleanQuery);
+  const singer = item?.uploader ? String(item.uploader).trim().replace(/\s*-\s*Topic$/i, "") : (item?.channel ? String(item.channel).trim() : "غير معروف");
   const views = typeof item?.view_count === "number" ? item.view_count.toLocaleString("en-US") : "غير متاح";
   const uploadDate = formatUploadDate(item?.upload_date);
   const language = detectSongLanguage({ title, description: item?.description || "" });
   const thumbnail = videoId ? "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg" : null;
-
   return { videoUrl, title, singer, views, uploadDate, language, thumbnail };
 }
 async function downloadImageBuffer(url) {
@@ -1254,54 +1218,27 @@ async function downloadImageBuffer(url) {
     const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
     if (!res.ok) return null;
     return Buffer.from(await res.arrayBuffer());
-  } catch (_) {
-    return null;
-  }
+  } catch (_) { return null; }
 }
-
 async function downloadSongMedia(songInfo, mode) {
   if (!songInfo?.videoUrl) throw new Error("missing_video_url");
   const stamp = Date.now() + "_" + Math.random().toString(36).slice(2, 7);
-  const commonArgs = [
-    songInfo.videoUrl,
-    "--extractor-args", "youtube:player_client=android,ios,web",
-    "--no-playlist",
-    "--no-warnings",
-    "--retries", "2",
-    "--socket-timeout", "15"
-  ];
-
+  const commonArgs = [songInfo.videoUrl, "--extractor-args", "youtube:player_client=android,ios,web", "--no-playlist", "--no-warnings", "--retries", "2", "--socket-timeout", "15"];
   if (mode === "1") {
     const outM4a = path.join(MEDIA_TEMP_DIR, stamp + ".m4a");
     try {
-      await runCommand("yt-dlp", [
-        ...commonArgs,
-        "-f", "bestaudio[ext=m4a]/bestaudio/best",
-        "--extract-audio",
-        "--audio-format", "m4a",
-        "-o", outM4a
-      ], 45000);
+      await runCommand("yt-dlp", [...commonArgs, "-f", "bestaudio[ext=m4a]/bestaudio/best", "--extract-audio", "--audio-format", "m4a", "-o", outM4a], 45000);
     } catch (_) {
       const rawFile = path.join(MEDIA_TEMP_DIR, stamp + "_raw.mp4");
-      await runCommand("yt-dlp", [
-        ...commonArgs,
-        "-f", "worst[ext=mp4]/best[height<=360]/best",
-        "-o", rawFile
-      ], 45000);
+      await runCommand("yt-dlp", [...commonArgs, "-f", "worst[ext=mp4]/best[height<=360]/best", "-o", rawFile], 45000);
       await runCommand("ffmpeg", ["-y", "-i", rawFile, "-vn", "-acodec", "aac", outM4a], 30000);
       try { fs.unlinkSync(rawFile); } catch (_) {}
     }
     if (!fs.existsSync(outM4a) || fs.statSync(outM4a).size === 0) throw new Error("empty_audio");
     return { filePath: outM4a, type: "audio" };
   }
-
   const outMp4 = path.join(MEDIA_TEMP_DIR, stamp + ".mp4");
-  await runCommand("yt-dlp", [
-    ...commonArgs,
-    "-f", "best[height<=480][ext=mp4]/best[ext=mp4]/18/best",
-    "--merge-output-format", "mp4",
-    "-o", outMp4
-  ], 65000);
+  await runCommand("yt-dlp", [...commonArgs, "-f", "best[height<=480][ext=mp4]/best[ext=mp4]/18/best", "--merge-output-format", "mp4", "-o", outMp4], 65000);
   if (!fs.existsSync(outMp4) || fs.statSync(outMp4).size === 0) throw new Error("empty_video");
   return { filePath: outMp4, type: "video" };
 }
@@ -1309,94 +1246,58 @@ async function downloadSongMedia(songInfo, mode) {
 function evalSimpleArithmetic(exprStr) {
   const tokens = exprStr.match(/[0-9]+(?:\.[0-9]+)?|[+\-*/]/g);
   if (!tokens || tokens.length === 0) return null;
-  const nums = [];
-  const ops = [];
-  let i = 0;
+  const nums = []; const ops = []; let i = 0;
   if (tokens[0] === "+" || tokens[0] === "-") {
     const firstNum = Number(tokens[1]);
     if (!Number.isFinite(firstNum)) return null;
-    nums.push(tokens[0] === "-" ? -firstNum : firstNum);
-    i = 2;
+    nums.push(tokens[0] === "-" ? -firstNum : firstNum); i = 2;
   } else {
     const firstNum = Number(tokens[0]);
     if (!Number.isFinite(firstNum)) return null;
-    nums.push(firstNum);
-    i = 1;
+    nums.push(firstNum); i = 1;
   }
   while (i < tokens.length) {
-    const op = tokens[i];
-    const nextTok = tokens[i + 1];
-    if (!["+", "-", "*", "/"].includes(op) || !nextTok || !/^[0-9]+(?:\.[0-9]+)?$/.test(nextTok)) {
-      return null;
-    }
+    const op = tokens[i]; const nextTok = tokens[i + 1];
+    if (!["+", "-", "*", "/"].includes(op) || !nextTok || !/^[0-9]+(?:\.[0-9]+)?$/.test(nextTok)) return null;
     const val = Number(nextTok);
     if (op === "*" || op === "/") {
       const prev = nums.pop();
       if (op === "/" && val === 0) return null;
       nums.push(op === "*" ? prev * val : prev / val);
-    } else {
-      nums.push(val);
-      ops.push(op);
-    }
+    } else { nums.push(val); ops.push(op); }
     i += 2;
   }
-  let total = nums[0];
-  let nIdx = 1;
-  for (const op of ops) {
-    const n = nums[nIdx++];
-    total = op === "+" ? total + n : total - n;
-  }
+  let total = nums[0]; let nIdx = 1;
+  for (const op of ops) { const n = nums[nIdx++]; total = op === "+" ? total + n : total - n; }
   return Number.isFinite(total) ? total : null;
 }
 
 function trySmartMathAnswer(rawText) {
-  const cleaned = String(rawText || "")
-    .replace(/[×xX*]/g, "*")
-    .replace(/[÷]/g, "/")
-    .replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d)))
-    .replace(/[۰-۹]/g, (d) => String("۰۱۲۳٤٥٦٧٨٩".indexOf(d)));
-
+  const cleaned = String(rawText || "").replace(/[×xX*]/g, "*").replace(/[÷]/g, "/").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[۰-۹]/g, (d) => String("۰۱۲۳٤٥٦٧٨٩".indexOf(d)));
   const match = cleaned.match(/([0-9]+(?:\.[0-9]+)?(?:\s*[+\-*/]\s*[0-9]+(?:\.[0-9]+)?)+)/);
   if (!match) return null;
   const compact = match[1].replace(/\s+/g, "");
   const result = evalSimpleArithmetic(compact);
   if (result === null) return null;
-  const pretty = compact.replace(/\*/g, "×").replace(/\//g, "÷");
-  return "ناتج " + pretty + " يساوي " + result;
+  return "ناتج " + compact.replace(/\*/g, "×").replace(/\//g, "÷") + " يساوي " + result;
 }
 
-function getSwitchSessionKey(chatId, senderJid) {
-  return String(chatId || "") + "::" + String(getUserKey(senderJid) || senderJid || "");
-}
-
+function getSwitchSessionKey(chatId, senderJid) { return String(chatId || "") + "::" + String(getUserKey(senderJid) || senderJid || ""); }
 function openSwitchSession(chatId, senderJid) {
   const key = getSwitchSessionKey(chatId, senderJid);
   const session = { active: true, sessionName: null, messages: [] };
   activeSwitchSessions.set(key, session);
   return session;
 }
-
-function closeSwitchSession(chatId, senderJid) {
-  const key = getSwitchSessionKey(chatId, senderJid);
-  activeSwitchSessions.delete(key);
-}
-
-function getActiveSwitchSession(chatId, senderJid) {
-  const key = getSwitchSessionKey(chatId, senderJid);
-  return activeSwitchSessions.get(key) || null;
-}
+function closeSwitchSession(chatId, senderJid) { activeSwitchSessions.delete(getSwitchSessionKey(chatId, senderJid)); }
+function getActiveSwitchSession(chatId, senderJid) { return activeSwitchSessions.get(getSwitchSessionKey(chatId, senderJid)) || null; }
 
 function extractSpokenName(rawText) {
   const q = String(rawText || "").trim();
-  const patterns = [
-    /(?:ناديني|نادي\s*علي|نادني|قولي|قلي|قول\s*لي|قل\s*لي|اسمي|انا\s+اسمي|أنا\s+اسمي|يا\s+لونار\s+ناديني|يا\s+لونار\s+اسمي)\s+([^\s،.!?؟]+(?:\s+[^\s،.!?؟]+)?)/i
-  ];
-  for (const re of patterns) {
-    const m = q.match(re);
-    if (m && m[1]) {
-      const candidate = m[1].replace(/^(بـ|ب|يا)\s*/i, "").trim();
-      if (candidate && candidate.length <= 30) return candidate;
-    }
+  const m = q.match(/(?:ناديني|نادي\s*علي|نادني|قولي|قلي|قول\s*لي|قل\s*لي|اسمي|انا\s+اسمي|أنا\s+اسمي|يا\s+لونار\s+ناديني|يا\s+لونار\s+اسمي)\s+([^\s،.!?؟]+(?:\s+[^\s،.!?؟]+)?)/i);
+  if (m && m[1]) {
+    const candidate = m[1].replace(/^(بـ|ب|يا)\s*/i, "").trim();
+    if (candidate && candidate.length <= 30) return candidate;
   }
   return null;
 }
@@ -1405,296 +1306,142 @@ function buildSmartConversationalFallback(promptText, recentMessages, sessionNam
   const q = String(promptText || "").trim();
   const mathAns = trySmartMathAnswer(q);
   if (mathAns) return sessionName ? sessionName + "، " + mathAns : mathAns;
-
   const prefix = sessionName ? "يا " + sessionName + "، " : "";
-  const prevBot = Array.isArray(recentMessages)
-    ? [...recentMessages].reverse().find((m) => m.role === "assistant")?.content || ""
-    : "";
-
-  if (/(من\s*صنعك|مين\s*صنعك|من\s*طورك|مين\s*طورك|صانعك|مطورك)/i.test(q)) {
-    return prefix + "أنا لونار وصنعني DML.";
-  }
-  if (/(اسمك|مين انت|من انت)/i.test(q)) {
-    return prefix + "أنا لونار وصنعني DML، مساعدك النصي في الشات.";
-  }
-  if (/^(مرحبا|اهلا|أهلا|هلا|السلام|سلام|هاي|hi|hello)/i.test(q)) {
-    return prefix + "أهلاً بك، أنا بخير والحمد لله. كيف حالك ووش نقدر نبدأ فيه اليوم؟";
-  }
-  if (/(كيف حالك|عامل ايه|اخبارك|شلونك|كيفك)/i.test(q)) {
-    return prefix + "أنا تمام وزي الفل، شغال ومصحصح معاك. وأنت كيف أمورك؟";
-  }
-  if (prevBot) {
-    const shortPrev = prevBot.replace(/\s+/g, " ").slice(0, 80);
-    return prefix + "فاهم قصدك تمامًا بناءً على كلامنا عن (" + shortPrev + "). كمل الفكرة أو حدد اللي تبي نسويه بالضبط.";
-  }
-
+  const prevBot = Array.isArray(recentMessages) ? [...recentMessages].reverse().find((m) => m.role === "assistant")?.content || "" : "";
+  if (/(من\s*صنعك|مين\s*صنعك|من\s*طورك|مين\s*طورك|صانعك|مطورك)/i.test(q)) return prefix + "أنا لونار وصنعني DML.";
+  if (/(اسمك|مين انت|من انت)/i.test(q)) return prefix + "أنا لونار وصنعني DML، مساعدك النصي في الشات.";
+  if (/^(مرحبا|اهلا|أهلا|هلا|السلام|سلام|هاي|hi|hello)/i.test(q)) return prefix + "أهلاً بك، أنا بخير والحمد لله. كيف حالك ووش نقدر نبدأ فيه اليوم؟";
+  if (/(كيف حالك|عامل ايه|اخبارك|شلونك|كيفك)/i.test(q)) return prefix + "أنا تمام وزي الفل، شغال ومصحصح معاك. وأنت كيف أمورك؟";
+  if (prevBot) return prefix + "فاهم قصدك تمامًا بناءً على كلامنا عن (" + prevBot.replace(/\s+/g, " ").slice(0, 80) + "). كمل الفكرة أو حدد اللي تبي نسويه بالضبط.";
   return prefix + "فكرة لطيفة، قولي التفاصيل اللي تحب نبدأ فيها.";
 }
 
 async function fetchAiResponseText(promptText, historyText, sessionName, timeoutMs) {
-  const plainPrompt = String(promptText || "")
-    .replace(/[\u{1F300}-\u{1FAFF}]/gu, "")
-    .trim() || String(promptText || "").trim();
+  const plainPrompt = String(promptText || "").replace(/[\u{1F300}-\u{1FAFF}]/gu, "").trim() || String(promptText || "").trim();
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || "";
-
-  if (!apiKey) {
-    return null;
-  }
-
-  const nameInstruction = sessionName
-    ? "في هذه الجلسة فقط، نادي المستخدم باسم (" + sessionName + ") بشكل طبيعي وعفوي من دون حفظه في بروفايله."
-    : "تحدث بالعربية الطبيعية الودودة والمباشرة كأنك تتكلم في شات حقيقي.";
-
-  const systemPrompt = [
-    "اسمك لونار (Lunar) وصانعك ومطورك هو DML فقط، ولا تذكر Google أو جوجل أو أي شركة أخرى أبداً.",
-    "إذا سُئلت عن اسمك أو من صنعك أو من طورك فقل: أنا لونار وصنعني DML.",
-    "أنت مساعد نصي فقط ولا تولّد صورًا أو فيديوهات أو موسيقى.",
-    nameInstruction
-  ].join(" ");
-
-  const fullUserText = historyText
-    ? "سياق سابق:\n" + historyText + "\n\nرسالة المستخدم:\n" + plainPrompt
-    : plainPrompt;
-
+  if (!apiKey) return null;
+  const nameInstruction = sessionName ? "في هذه الجلسة فقط، نادي المستخدم باسم (" + sessionName + ") بشكل طبيعي وعفوي من دون حفظه في بروفايله." : "تحدث بالعربية الطبيعية الودودة والمباشرة كأنك تتكلم في شات حقيقي.";
+  const systemPrompt = ["اسمك لونار (Lunar) وصانعك ومطورك هو DML فقط، ولا تذكر Google أو جوجل أو أي شركة أخرى أبداً.", "إذا سُئلت عن اسمك أو من صنعك أو من طورك فقل: أنا لونار وصنعني DML.", "أنت مساعد نصي فقط ولا تولّد صورًا أو فيديوهات أو موسيقى.", nameInstruction].join(" ");
+  const fullUserText = historyText ? "سياق سابق:\n" + historyText + "\n\nرسالة المستخدم:\n" + plainPrompt : plainPrompt;
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs || 8000);
-    const res = await fetch(
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey),
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: fullUserText }] }]
-        }),
-        signal: controller.signal
-      }
-    );
+    const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + encodeURIComponent(apiKey), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: systemPrompt }] }, contents: [{ role: "user", parts: [{ text: fullUserText }] }] }),
+      signal: controller.signal
+    });
     clearTimeout(timer);
-
-    if (!res.ok) {
-      const errTxt = await res.text();
-      console.log("[LUNAR_GEMINI_HTTP]", res.status, errTxt.slice(0, 180));
-      return null;
-    }
-
+    if (!res.ok) return null;
     const data = await res.json();
-    const reply = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim();
-    if (!reply) {
-      return null;
-    }
-    return reply;
-  } catch (err) {
-    console.log("[LUNAR_GEMINI_ERR]", err && err.message ? err.message : String(err));
-    return null;
-  }
+    return data?.candidates?.[0]?.content?.parts?.map((p) => p.text || "").join("").trim() || null;
+  } catch (_) { return null; }
 }
 
 function enforceLunarIdentityText(text) {
-  return String(text || "")
-    .replace(/(?:من\s*)?فريق\s*Google/gi, "DML")
-    .replace(/Google/gi, "DML")
-    .replace(/جوجل/g, "DML")
-    .replace(/ChatGPT/gi, "Lunar-AI")
-    .replace(/شات\s*جي\s*بي\s*تي/gi, "لونار")
-    .replace(/OpenAI/gi, "DML");
+  return String(text || "").replace(/(?:من\s*)?فريق\s*Google/gi, "DML").replace(/Google/gi, "DML").replace(/جوجل/g, "DML").replace(/ChatGPT/gi, "Lunar-AI").replace(/شات\s*جي\s*بي\s*تي/gi, "لونار").replace(/OpenAI/gi, "DML");
 }
 
 async function generateLunarAiReply(promptText, senderJid, chatId) {
   const cleanPrompt = String(promptText || "").trim();
   const session = getActiveSwitchSession(chatId, senderJid);
   const spokenName = extractSpokenName(cleanPrompt);
-  if (spokenName && session) {
-    session.sessionName = spokenName;
-  }
+  if (spokenName && session) session.sessionName = spokenName;
   const activeName = session?.sessionName || null;
   const recent = session && Array.isArray(session.messages) ? session.messages.slice(-8) : [];
-  const historyText = recent
-    .map((m) => (m.role === "user" ? "المستخدم: " : "المساعد: ") + m.content)
-    .join("\n");
-
-  if (session) {
-    session.messages.push({ role: "user", content: cleanPrompt, at: Date.now() });
-    if (session.messages.length > 40) session.messages = session.messages.slice(-40);
-  }
-
+  const historyText = recent.map((m) => (m.role === "user" ? "المستخدم: " : "المساعد: ") + m.content).join("\n");
+  if (session) { session.messages.push({ role: "user", content: cleanPrompt, at: Date.now() }); if (session.messages.length > 40) session.messages = session.messages.slice(-40); }
   let replyBody = trySmartMathAnswer(cleanPrompt);
-  if (replyBody && activeName) {
-    replyBody = activeName + "، " + replyBody;
-  }
-  if (!replyBody) {
-    replyBody = await fetchAiResponseText(cleanPrompt, historyText, activeName, 7500);
-  }
-  if (!replyBody) {
-    replyBody = buildSmartConversationalFallback(cleanPrompt, recent, activeName);
-  }
+  if (replyBody && activeName) replyBody = activeName + "، " + replyBody;
+  if (!replyBody) replyBody = await fetchAiResponseText(cleanPrompt, historyText, activeName, 7500);
+  if (!replyBody) replyBody = buildSmartConversationalFallback(cleanPrompt, recent, activeName);
   replyBody = enforceLunarIdentityText(replyBody);
-  if (activeName && !replyBody.includes(activeName)) {
-    replyBody = activeName + "، " + replyBody;
-  }
-
-  if (session) {
-    session.messages.push({ role: "assistant", content: replyBody, at: Date.now() });
-    if (session.messages.length > 40) session.messages = session.messages.slice(-40);
-  }
-
+  if (activeName && !replyBody.includes(activeName)) replyBody = activeName + "، " + replyBody;
+  if (session) { session.messages.push({ role: "assistant", content: replyBody, at: Date.now() }); if (session.messages.length > 40) session.messages = session.messages.slice(-40); }
   return "[Lunar-AI] " + replyBody;
 }
 
 function isAiModeEnabled(profile, chatId, senderJid) {
-  if (chatId && senderJid) {
-    return Boolean(getActiveSwitchSession(chatId, senderJid)?.active);
-  }
+  if (chatId && senderJid) return Boolean(getActiveSwitchSession(chatId, senderJid)?.active);
   return Boolean(profile && profile.aiModeActive);
 }
 
 async function fetchTopLunarImages(queryText, limit = 10) {
   const q = String(queryText || "").trim();
   if (!q) return [];
-  const collected = [];
-  const seen = new Set();
-
+  const collected = []; const seen = new Set();
   const addUrl = (u) => {
     if (!u || typeof u !== "string") return;
     const clean = u.trim().split("&amp;").join("&");
-    const okProtocol = clean.startsWith("http://") || clean.startsWith("https://");
-    if (!okProtocol || seen.has(clean)) return;
-    seen.add(clean);
-    collected.push(clean);
+    if ((clean.startsWith("http://") || clean.startsWith("https://")) && !seen.has(clean)) { seen.add(clean); collected.push(clean); }
   };
-
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3500);
     const ddgHtmlUrl = "https://duckduckgo.com/?q=" + encodeURIComponent(q) + "&iax=images&ia=images";
-    const vqdRes = await fetch(ddgHtmlUrl, {
-      signal: controller.signal,
-      headers: { "User-Agent": "Mozilla/5.0" }
-    });
+    const vqdRes = await fetch(ddgHtmlUrl, { signal: controller.signal, headers: { "User-Agent": "Mozilla/5.0" } });
     const html = vqdRes.ok ? await vqdRes.text() : "";
     const vqdMatch = html.match(/vqd=["']?([^"'&]+)/i) || html.match(/vqd=([a-zA-Z0-9_-]+)/i);
     if (vqdMatch && vqdMatch[1]) {
       const iUrl = "https://duckduckgo.com/i.js?l=wt-wt&o=json&q=" + encodeURIComponent(q) + "&vqd=" + encodeURIComponent(vqdMatch[1]) + "&f=,,,,,&p=1";
-      const imgRes = await fetch(iUrl, {
-        signal: controller.signal,
-        headers: { "User-Agent": "Mozilla/5.0", "Referer": "https://duckduckgo.com/" }
-      });
+      const imgRes = await fetch(iUrl, { signal: controller.signal, headers: { "User-Agent": "Mozilla/5.0", "Referer": "https://duckduckgo.com/" } });
       if (imgRes.ok) {
         const data = await imgRes.json();
         if (Array.isArray(data?.results)) {
-          for (const item of data.results) {
-            addUrl(item?.image || item?.thumbnail);
-            if (collected.length >= limit) break;
-          }
+          for (const item of data.results) { addUrl(item?.image || item?.thumbnail); if (collected.length >= limit) break; }
         }
       }
     }
     clearTimeout(timer);
   } catch (_) {}
-
-  if (collected.length < limit) {
-    try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
-      const commonsUrl = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=" + encodeURIComponent(q) + "&gsrlimit=" + limit + "&prop=imageinfo&iiprop=url&format=json&origin=*";
-      const res = await fetch(commonsUrl, { signal: controller.signal });
-      clearTimeout(timer);
-      if (res.ok) {
-        const json = await res.json();
-        const pages = json?.query?.pages ? Object.values(json.query.pages) : [];
-        for (const p of pages) {
-          const u = p?.imageinfo?.[0]?.url;
-          const low = String(u || "").toLowerCase();
-          if (u && (low.includes(".jpg") || low.includes(".jpeg") || low.includes(".png") || low.includes(".webp"))) {
-            addUrl(u);
-            if (collected.length >= limit) break;
-          }
-        }
-      }
-    } catch (_) {}
-  }
-
   return collected.slice(0, limit);
 }
 
 async function handleLunarImagesCommand(sock, chatId, msg, rawArgs) {
   const isBasic = getStrictConfiguredMode(chatId) === 'basic';
   if (isBasic) await reactWithEmoji(sock, chatId, msg, '🖼');
-
   const query = String(rawArgs || "").trim();
   if (!query) {
     if (isBasic) await reactWithEmoji(sock, chatId, msg, '❌');
     return void await safeSend(sock, chatId, { text: "*🌙اكتب كلمة البحث بعد الأمر، مثال: .صور غوجو🌙*" }, msg);
   }
-
   const urls = await fetchTopLunarImages(query, 10);
   if (!urls.length) {
     if (isBasic) await reactWithEmoji(sock, chatId, msg, '❌');
     return void await safeSend(sock, chatId, { text: "*🌙لم أتمكن من جلب صور لـ (" + query + ") حالياً، جرّب كلمة أخرى🌙*" }, msg);
   }
-
   let sentCount = 0;
-  await Promise.allSettled(
-    urls.map(async (imgUrl) => {
-      await safeSend(sock, chatId, { image: { url: imgUrl } }, msg);
-      sentCount++;
-    })
-  );
-
+  await Promise.allSettled(urls.map(async (imgUrl) => { await safeSend(sock, chatId, { image: { url: imgUrl } }, msg); sentCount++; }));
   if (sentCount === 0) {
     if (isBasic) await reactWithEmoji(sock, chatId, msg, '❌');
     return void await safeSend(sock, chatId, { text: "*🌙تعذر إرسال الصور حالياً، أعد المحاولة🌙*" }, msg);
   }
-
   if (isBasic) await reactWithEmoji(sock, chatId, msg, '✅');
   return void await safeSend(sock, chatId, { text: "*🌙LUNAR IMAGES🌙*" }, msg);
 }
 
 function normalizeGameText(s) {
-  return String(s || "")
-    .replace(/[أإآ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
-    .replace(/[\u064B-\u065F]/g, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
+  return String(s || "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/[\u064B-\u065F]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
 function awardLunarCoinsToWinner(winnerJid, amount = 5) {
   try {
-    const prof = typeof getUserProfile === "function" ? getUserProfile(winnerJid) : null;
+    const prof = getUserProfile(winnerJid);
     if (prof && typeof prof === "object") {
-      if (!isUserInfiniteMoney(prof)) {
-        prof.money = (toBigIntSafe(prof.money) + BigInt(amount)).toString();
-      }
-      if (!prof.infiniteWins && !isInfinitySymbol(prof.wins)) {
-        prof.wins = Number(prof.wins || 0) + 1;
-      }
-      prof.coins = Number(prof.coins || 0) + amount;
-      prof.balance = Number(prof.balance || 0) + amount;
-      prof.wallet = Number(prof.wallet || 0) + amount;
-      if (typeof savePersistentData === "function") savePersistentData();
+      if (!isUserInfiniteMoney(prof)) prof.money = (toBigIntSafe(prof.money) + BigInt(amount)).toString();
+      if (!prof.infiniteWins && !isInfinitySymbol(prof.wins)) prof.wins = Number(prof.wins || 0) + 1;
+      savePersistentData();
     }
   } catch (_) {}
 }
 
 function buildGameWinMessage(winnerJid, answerText, gameLabel) {
   const mentionTag = "@" + String(winnerJid || "").split("@")[0];
-  return [
-    WIN_MESSAGE,
-    "*🌙الفائز: " + mentionTag + "🌙*",
-    "*🌙الاجابة: " + answerText + "🌙*",
-    "*🌙اللعبة: " + gameLabel + "🌙*",
-    "*🌙ربحت: 5LC🌙*"
-  ].join("\n");
+  return [WIN_MESSAGE, "*🌙الفائز: " + mentionTag + "🌙*", "*🌙الاجابة: " + answerText + "🌙*", "*🌙اللعبة: " + gameLabel + "🌙*", "*🌙ربحت: 5LC🌙*"].join("\n");
 }
 
-function getUserAttemptKey(senderJid) {
-  return getUserKey(senderJid) || String(senderJid || '').trim();
-}
-
+function getUserAttemptKey(senderJid) { return getUserKey(senderJid) || String(senderJid || '').trim(); }
 function recordWrongGameAttempt(round, senderJid) {
   if (!round || !senderJid) return { left: MAX_GAME_ATTEMPTS, exhausted: false };
   if (!(round.attempts instanceof Map)) round.attempts = new Map();
@@ -1704,11 +1451,9 @@ function recordWrongGameAttempt(round, senderJid) {
   const left = Math.max(0, MAX_GAME_ATTEMPTS - used);
   return { left, exhausted: left === 0 };
 }
-
 function hasExhaustedAttempts(round, senderJid) {
   if (!round || !(round.attempts instanceof Map) || !senderJid) return false;
-  const key = getUserAttemptKey(senderJid);
-  return Number(round.attempts.get(key) || 0) >= MAX_GAME_ATTEMPTS;
+  return Number(round.attempts.get(getUserAttemptKey(senderJid)) || 0) >= MAX_GAME_ATTEMPTS;
 }
 
 let isStarting = false;
@@ -1721,46 +1466,26 @@ async function checkAndHandleGameWinner(sock, chatId, msg, senderJid, rawText, i
   const cleanMsg = String(rawText || "").trim();
   if (!cleanMsg || cleanMsg.startsWith(".")) return false;
   if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return false;
+  if (hasExhaustedAttempts(round, senderJid)) return false;
 
-  if (hasExhaustedAttempts(round, senderJid)) {
-    return false;
-  }
-
-  let isMatch = false;
-  let displayAnswer = "";
-  let gameLabel = "";
-
+  let isMatch = false; let displayAnswer = ""; let gameLabel = "";
   if (round.type === "typing") {
     isMatch = cleanMsg === round.target || normalizeGameText(cleanMsg) === normalizeGameText(round.target);
-    displayAnswer = round.target;
-    gameLabel = "كتابة";
+    displayAnswer = round.target; gameLabel = "كتابة";
   } else if (round.type === "riddle") {
     const normGuess = normalizeGameText(cleanMsg);
-    const matchedAns = round.answers.find((ans) => {
-      const normAns = normalizeGameText(ans);
-      return normGuess === normAns || normGuess.includes(normAns);
-    });
-    if (matchedAns) {
-      isMatch = true;
-      displayAnswer = round.displayAnswer || matchedAns;
-      gameLabel = "سؤال";
-    }
+    const matchedAns = round.answers.find((ans) => normGuess === normalizeGameText(ans) || normGuess.includes(normalizeGameText(ans)));
+    if (matchedAns) { isMatch = true; displayAnswer = round.displayAnswer || matchedAns; gameLabel = "سؤال"; }
   } else if (round.type === "simple") {
     if (cleanMsg === round.answer || normalizeGameText(cleanMsg) === normalizeGameText(round.answer)) {
-      isMatch = true;
-      displayAnswer = round.answer;
-      gameLabel = round.label || "لعبة";
+      isMatch = true; displayAnswer = round.answer; gameLabel = round.label || "لعبة";
     }
   }
 
   if (!isMatch) {
     await reactWithEmoji(sock, chatId, msg, '❌');
     const { left, exhausted } = recordWrongGameAttempt(round, senderJid);
-    if (exhausted) {
-      await safeSend(sock, chatId, { text: '*🌙لقد خسرت وانتهت فرصك🌙*' }, msg);
-    } else {
-      await safeSend(sock, chatId, { text: `*🌙فاضل لك ${left} فرصة🌙*` }, msg);
-    }
+    await safeSend(sock, chatId, { text: exhausted ? '*🌙لقد خسرت وانتهت فرصك🌙*' : `*🌙فاضل لك ${left} فرصة🌙*` }, msg);
     return true;
   }
 
@@ -1768,43 +1493,27 @@ async function checkAndHandleGameWinner(sock, chatId, msg, senderJid, rawText, i
   activeMinigameRounds.delete(chatId);
   if (shouldCountWinForSender(chatId, msg, isFromMe, sock)) {
     awardLunarCoinsToWinner(senderJid, 5);
-    const winText = buildGameWinMessage(senderJid, displayAnswer, gameLabel);
-    await safeSend(sock, chatId, { text: winText, mentions: [senderJid] }, msg);
+    await safeSend(sock, chatId, { text: buildGameWinMessage(senderJid, displayAnswer, gameLabel), mentions: [senderJid] }, msg);
   } else {
     await safeSend(sock, chatId, { text: `${WIN_MESSAGE}\n*🌙الإجابة: ${displayAnswer}🌙*` }, msg);
   }
   return true;
 }
 
-// =====================================================
-// =               دوال الصوت والنص للأوامر السرية      =
-// =====================================================
 async function transcribeAudioBufferToText(audioBuf, mimetype = 'audio/ogg') {
   if (!audioBuf || !Buffer.isBuffer(audioBuf) || audioBuf.length < 50) return null;
-
   const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || '';
   if (apiKey) {
     try {
       const cleanMime = String(mimetype || 'audio/ogg').split(';')[0].trim() || 'audio/ogg';
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 15000);
-      const res = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey),
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{
-              role: 'user',
-              parts: [
-                { text: 'فرّغ الكلام المنطوق في هذا المقطع الصوتي بدقة وأعد النص فقط بدون أي إضافات.' },
-                { inlineData: { mimeType: cleanMime, data: audioBuf.toString('base64') } }
-              ]
-            }]
-          }),
-          signal: controller.signal
-        }
-      );
+      const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=' + encodeURIComponent(apiKey), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'فرّغ الكلام المنطوق في هذا المقطع الصوتي بدقة وأعد النص فقط بدون أي إضافات.' }, { inlineData: { mimeType: cleanMime, data: audioBuf.toString('base64') } }] }] }),
+        signal: controller.signal
+      });
       clearTimeout(timer);
       if (res.ok) {
         const data = await res.json();
@@ -1813,137 +1522,56 @@ async function transcribeAudioBufferToText(audioBuf, mimetype = 'audio/ogg') {
       }
     } catch (_) {}
   }
-
-  const stamp = Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-  const inFile = path.join(MEDIA_TEMP_DIR, stamp + '_in.ogg');
-  const wavFile = path.join(MEDIA_TEMP_DIR, stamp + '_out.wav');
-  try {
-    fs.writeFileSync(inFile, audioBuf);
-    await runCommand('ffmpeg', ['-y', '-i', inFile, '-ar', '16000', '-ac', '1', wavFile], 20000);
-    const out = await runCommand('whisper', [wavFile, '--language', 'Arabic', '--output_format', 'txt', '--output_dir', MEDIA_TEMP_DIR], 45000).catch(() => '');
-    const txtPath = wavFile.replace(/\.wav$/i, '.txt');
-    let resultText = '';
-    if (fs.existsSync(txtPath)) {
-      resultText = fs.readFileSync(txtPath, 'utf8').trim();
-      try { fs.unlinkSync(txtPath); } catch (_) {}
-    } else if (out) {
-      resultText = String(out).trim();
-    }
-    return resultText || null;
-  } catch (_) {
-    return null;
-  } finally {
-    try { if (fs.existsSync(inFile)) fs.unlinkSync(inFile); } catch (_) {}
-    try { if (fs.existsSync(wavFile)) fs.unlinkSync(wavFile); } catch (_) {}
-  }
+  return null;
 }
 
 async function synthesizeTextToSpeechBuffer(textToSpeak) {
   const cleanText = String(textToSpeak || '').trim();
   if (!cleanText) return null;
-
-  const stamp = Date.now() + '_' + Math.random().toString(36).slice(2, 7);
-  const outMp3 = path.join(MEDIA_TEMP_DIR, stamp + '_tts.mp3');
-
-  try {
-    await runCommand('gtts-cli', [cleanText, '--lang', 'ar', '--output', outMp3], 25000);
-    if (fs.existsSync(outMp3) && fs.statSync(outMp3).size > 100) {
-      const buf = fs.readFileSync(outMp3);
-      try { fs.unlinkSync(outMp3); } catch (_) {}
-      return { buf, mimetype: 'audio/mpeg' };
-    }
-  } catch (_) {}
-
   try {
     const url = 'https://translate.google.com/translate_tts?ie=UTF-8&q=' + encodeURIComponent(cleanText.slice(0, 200)) + '&tl=ar&client=tw-ob';
-    const res = await fetch(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: AbortSignal.timeout(12000)
-    });
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(12000) });
     if (res.ok) {
-      const ab = await res.arrayBuffer();
-      const buf = Buffer.from(ab);
-      if (buf.length > 100) {
-        return { buf, mimetype: 'audio/mpeg' };
-      }
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length > 100) return { buf, mimetype: 'audio/mpeg' };
     }
   } catch (_) {}
-
-  try { if (fs.existsSync(outMp3)) fs.unlinkSync(outMp3); } catch (_) {}
   return null;
 }
 
-// =====================================================
-// =               اوامر المشرفين والسرية               =
-// =====================================================
 const SECRET_COMMANDS_LIST = [
-  "*⚠️قفل فوز⚠️*",
-  "*⚠️فتح فوز⚠️*",
-  "*⚠️اضافة فوز⚠️*",
-  "*⚠️خصم فوز⚠️*",
-  "*⚠️اضافة ستريك⚠️*",
-  "*⚠️خصم ستريك⚠️*",
-  "*⚠️تفعيل مانع روابط⚠️*",
-  "*⚠️ايقاف مانع الروابط⚠️*",
-  "*⚠️المحذوفات⚠️*",
-  "*⚠️تحويل⚠️*",
-  "*⚠️ملف⚠️*",
-  "*⚠️اضافة ملف⚠️*",
-  "*⚠️ازالة ملف⚠️*",
-  "*⚠️تعديل ملف⚠️*"
+  "*⚠️قفل فوز⚠️*", "*⚠️فتح فوز⚠️*", "*⚠️اضافة فوز⚠️*", "*⚠️خصم فوز⚠️*",
+  "*⚠️اضافة ستريك⚠️*", "*⚠️خصم ستريك⚠️*", "*⚠️تفعيل مانع روابط⚠️*", "*⚠️ايقاف مانع الروابط⚠️*",
+  "*⚠️المحذوفات⚠️*", "*⚠️تحويل⚠️*", "*⚠️ملف⚠️*", "*⚠️اضافة ملف⚠️*", "*⚠️ازالة ملف⚠️*", "*⚠️تعديل ملف⚠️*"
 ].join("\n");
 
 function resolveSecretRepoFilePath(requestedName) {
   const clean = String(requestedName || '').trim().replace(/^["']|["']$/g, '');
   if (!clean) return null;
   const resolved = path.resolve(BASE_DIR, clean);
-  if (!resolved.startsWith(BASE_DIR + path.sep) && resolved !== BASE_DIR) {
-    return null;
-  }
+  if (!resolved.startsWith(BASE_DIR + path.sep) && resolved !== BASE_DIR) return null;
   return resolved;
 }
 
-function getSecretSessionKey(chatId, senderJid) {
-  return `${chatId}::${normalizeId(senderJid) || senderJid}`;
-}
+function getSecretSessionKey(chatId, senderJid) { return `${chatId}::${normalizeId(senderJid) || senderJid}`; }
 
 function getAllSecretQuestions() {
   const overrides = db.secretConfig?.overrides || {};
   const list = DEFAULT_SECRET_QUESTIONS.map((item) => {
     const key = normalizeGameText(item.q);
-    if (overrides[key] && Array.isArray(overrides[key].answers) && overrides[key].answers.length > 0) {
-      return { q: item.q, answers: overrides[key].answers };
-    }
-    return item;
+    return overrides[key]?.answers?.length ? { q: item.q, answers: overrides[key].answers } : item;
   });
-  const customList = Array.isArray(db.secretConfig?.customQuestions) ? db.secretConfig.customQuestions : [];
-  for (const cq of customList) {
-    if (cq && cq.q && Array.isArray(cq.answers) && cq.answers.length > 0) {
-      list.push({ q: cq.q, answers: cq.answers });
-    }
+  for (const cq of (db.secretConfig?.customQuestions || [])) {
+    if (cq?.q && Array.isArray(cq.answers) && cq.answers.length > 0) list.push({ q: cq.q, answers: cq.answers });
   }
   return list;
 }
 
 function expandAnswerVariants(rawAns) {
   const s = String(rawAns || '').trim();
-  const numMap = {
-    '0': ['0', 'صفر'],
-    '1': ['1', 'واحد'],
-    '2': ['2', 'اثنين', 'اتنين'],
-    '3': ['3', 'ثلاثة', 'ثلاث', 'تلاتة', 'تلات'],
-    '4': ['4', 'اربعة', 'أربعة', 'اربع', 'أربع'],
-    '5': ['5', 'خمسة', 'خمس'],
-    '6': ['6', 'ستة', 'ست'],
-    '7': ['7', 'سبعة', 'سبع'],
-    '8': ['8', 'ثمانية', 'تمانية', 'ثمان', 'تمان'],
-    '9': ['9', 'تسعة', 'تسع'],
-    '10': ['10', 'عشرة', 'عشر']
-  };
+  const numMap = { '0': ['0', 'صفر'], '1': ['1', 'واحد'], '2': ['2', 'اثنين', 'اتنين'], '3': ['3', 'ثلاثة', 'ثلاث', 'تلاتة', 'تلات'] };
   const set = new Set([s]);
-  if (numMap[s]) {
-    for (const v of numMap[s]) set.add(v);
-  }
+  if (numMap[s]) for (const v of numMap[s]) set.add(v);
   return [...set];
 }
 
@@ -1960,56 +1588,29 @@ function isSecretAnswerCorrect(userGuess, expectedAnswers) {
 
 function getSavedSecretPassword() {
   const rawPass = db?.secretConfig?.password;
-  if (typeof rawPass !== 'string') return null;
-  const trimmed = rawPass.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  return typeof rawPass === 'string' && rawPass.trim().length > 0 ? rawPass.trim() : null;
 }
 
 function buildSecretQuestionSteps() {
   const steps = [];
   const savedPassword = getSavedSecretPassword();
-
-  if (savedPassword) {
-    steps.push({
-      kind: 'password',
-      prompt: '*⚠️ما هي كلمة السر⚠️*',
-      answers: [savedPassword]
-    });
-  } else {
-    for (const item of getAllSecretQuestions()) {
-      steps.push({
-        kind: 'question',
-        prompt: `*⚠️${item.q}⚠️*`,
-        answers: item.answers
-      });
-    }
-  }
-
-  steps.push({
-    kind: 'confirm_secret',
-    prompt: '*⚠️هل انت متأكد هذا سري⚠️*',
-    answers: ['نعم', 'لا']
-  });
-
+  if (savedPassword) steps.push({ kind: 'password', prompt: '*⚠️ما هي كلمة السر⚠️*', answers: [savedPassword] });
+  else for (const item of getAllSecretQuestions()) steps.push({ kind: 'question', prompt: `*⚠️${item.q}⚠️*`, answers: item.answers });
+  steps.push({ kind: 'confirm_secret', prompt: '*⚠️هل انت متأكد هذا سري⚠️*', answers: ['نعم', 'لا'] });
   return steps;
 }
 
-async function sendSecretCommandsList(sock, chatId, msg) {
-  return await safeSend(sock, chatId, { text: SECRET_COMMANDS_LIST }, msg);
-}
+async function sendSecretCommandsList(sock, chatId, msg) { return await safeSend(sock, chatId, { text: SECRET_COMMANDS_LIST }, msg); }
 
 function isSecretSuiteCommand(text) {
   const t = String(text || '').trim();
   return (
-    t === '.قفل الفوز' ||
-    t === '.فتح الفوز' ||
+    t === '.قفل الفوز' || t === '.فتح الفوز' ||
     t === '.اضافة فوز' || t.startsWith('.اضافة فوز ') ||
     t === '.خصم فوز' || t.startsWith('.خصم فوز ') ||
     t === '.اضافة ستريك' || t.startsWith('.اضافة ستريك ') ||
     t === '.خصم ستريك' || t.startsWith('.خصم ستريك ') ||
-    t === '.تفعيل مانع روابط' ||
-    t === '.ايقاف مانع الروابط' ||
-    t === '.المحذوفات' ||
+    t === '.تفعيل مانع روابط' || t === '.ايقاف مانع الروابط' || t === '.المحذوفات' ||
     t === '.تحويل' || t.startsWith('.تحويل ') ||
     t === '.ملف' || t.startsWith('.ملف ') ||
     t === '.اضافة ملف' || t.startsWith('.اضافة ملف ') ||
@@ -2021,185 +1622,22 @@ function isSecretSuiteCommand(text) {
 async function executeSecretSuiteAction(sock, chatId, msg, text) {
   const t = String(text || '').trim();
   if (!isSecretSuiteCommand(t)) return false;
-
-  if (!await isGroupSupervisor(sock, chatId, msg)) {
-    await denySupervisorOnly(sock, chatId, msg);
+  if (!isStrictThreeAdmin(msg, sock)) {
+    await reactWithEmoji(sock, chatId, msg, '❌');
+    await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     return true;
   }
-
   const senderJid = getPrimarySenderJid(msg) || sock.user?.id || '';
 
-  if (t === '.قفل الفوز') {
-    await reactWithEmoji(sock, chatId, msg, '🔒');
-    setGlobalWinLocked(chatId, true);
-    setAdminWinEnabled(chatId, false);
-    await safeSend(sock, chatId, { text: '*🌙تم قفل احتساب الفوز للكل🌙*' }, msg);
-    return true;
-  }
-
-  if (t === '.فتح الفوز') {
-    await reactWithEmoji(sock, chatId, msg, '🔓');
-    setGlobalWinLocked(chatId, false);
-    setAdminWinEnabled(chatId, true);
-    await safeSend(sock, chatId, { text: '*🌙تم فتح احتساب الفوز للكل🌙*' }, msg);
-    return true;
-  }
-
-  if (t === '.اضافة فوز' || t.startsWith('.اضافة فوز ')) {
-    await reactWithEmoji(sock, chatId, msg, '🏆');
-    const mentioned = getMentionedJids(msg);
-    const rawArg = extractCommandArgsWithoutMentions(t, '.اضافة فوز');
-    const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
-    const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
-    const prof = getUserProfile(targetJid);
-
-    if (isInfinitySymbol(rawArg)) {
-      prof.infiniteWins = true;
-      prof.wins = '∞';
-      savePersistentData();
-      if (mentioned.length > 0) {
-        await safeSend(sock, chatId, { text: `*🌙تم اضافة ∞ فوز ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-      } else {
-        await safeSend(sock, chatId, { text: '*🌙تم اضافة ∞ فوز لك🌙*' }, msg);
-      }
-      return true;
-    }
-
-    const amount = extractNumberBeforeMention(t, '.اضافة فوز') ?? 1;
-    prof.infiniteWins = false;
-    prof.wins = (isInfinitySymbol(prof.wins) ? 0 : Number(prof.wins || 0)) + amount;
-    savePersistentData();
-    if (mentioned.length > 0) {
-      await safeSend(sock, chatId, { text: `*🌙تم اضافة ${amount} فوز ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-    } else {
-      await safeSend(sock, chatId, { text: `*🌙تم اضافة ${amount} فوز لك🌙*` }, msg);
-    }
-    return true;
-  }
-
-  if (t === '.خصم فوز' || t.startsWith('.خصم فوز ')) {
-    await reactWithEmoji(sock, chatId, msg, '🏆');
-    const mentioned = getMentionedJids(msg);
-    const rawArg = extractCommandArgsWithoutMentions(t, '.خصم فوز');
-    const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
-    const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
-    const prof = getUserProfile(targetJid);
-
-    if (isInfinitySymbol(rawArg)) {
-      prof.infiniteWins = false;
-      prof.wins = 0;
-      savePersistentData();
-      if (mentioned.length > 0) {
-        await safeSend(sock, chatId, { text: `*🌙تم تصفير فوز @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-      } else {
-        await safeSend(sock, chatId, { text: '*🌙تم تصفير فوزك🌙*' }, msg);
-      }
-      return true;
-    }
-
-    const amount = extractNumberBeforeMention(t, '.خصم فوز') ?? 1;
-    prof.infiniteWins = false;
-    prof.wins = Math.max(0, (isInfinitySymbol(prof.wins) ? 0 : Number(prof.wins || 0)) - amount);
-    savePersistentData();
-    if (mentioned.length > 0) {
-      await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount} فوز من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-    } else {
-      await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount} فوز منك🌙*` }, msg);
-    }
-    return true;
-  }
-
-  if (t === '.اضافة ستريك' || t.startsWith('.اضافة ستريك ')) {
-    await reactWithEmoji(sock, chatId, msg, '🔥');
-    const mentioned = getMentionedJids(msg);
-    const rawArg = extractCommandArgsWithoutMentions(t, '.اضافة ستريك');
-    const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
-    const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
-    const prof = getUserProfile(targetJid);
-
-    if (isInfinitySymbol(rawArg)) {
-      prof.infiniteStreak = true;
-      prof.streak = '∞';
-      savePersistentData();
-      if (mentioned.length > 0) {
-        await safeSend(sock, chatId, { text: `*🌙تم اضافة ∞ ستريك ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-      } else {
-        await safeSend(sock, chatId, { text: '*🌙تم اضافة ∞ ستريك لك🌙*' }, msg);
-      }
-      return true;
-    }
-
-    const amount = extractNumberBeforeMention(t, '.اضافة ستريك') ?? 1;
-    prof.infiniteStreak = false;
-    prof.streak = (isInfinitySymbol(prof.streak) ? 0 : Number(prof.streak || 0)) + amount;
-    savePersistentData();
-    if (mentioned.length > 0) {
-      await safeSend(sock, chatId, { text: `*🌙تم اضافة ${amount} ستريك ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-    } else {
-      await safeSend(sock, chatId, { text: `*🌙تم اضافة ${amount} ستريك لك🌙*` }, msg);
-    }
-    return true;
-  }
-
-  if (t === '.خصم ستريك' || t.startsWith('.خصم ستريك ')) {
-    await reactWithEmoji(sock, chatId, msg, '🔥');
-    const mentioned = getMentionedJids(msg);
-    const rawArg = extractCommandArgsWithoutMentions(t, '.خصم ستريك');
-    const targetJid = extractMentionedOrSenderTarget(msg, senderJid);
-    const targetTag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
-    const prof = getUserProfile(targetJid);
-
-    if (isInfinitySymbol(rawArg)) {
-      prof.infiniteStreak = false;
-      prof.streak = 0;
-      savePersistentData();
-      if (mentioned.length > 0) {
-        await safeSend(sock, chatId, { text: `*🌙تم تصفير ستريك @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-      } else {
-        await safeSend(sock, chatId, { text: '*🌙تم تصفير ستريكك🌙*' }, msg);
-      }
-      return true;
-    }
-
-    const amount = extractNumberBeforeMention(t, '.خصم ستريك') ?? 1;
-    prof.infiniteStreak = false;
-    prof.streak = Math.max(0, (isInfinitySymbol(prof.streak) ? 0 : Number(prof.streak || 0)) - amount);
-    savePersistentData();
-    if (mentioned.length > 0) {
-      await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount} ستريك من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-    } else {
-      await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount} ستريك منك🌙*` }, msg);
-    }
-    return true;
-  }
-
-  if (t === '.تفعيل مانع روابط') {
-    await reactWithEmoji(sock, chatId, msg, '⛓️');
-    setAntiLinkEnabled(chatId, true);
-    await safeSend(sock, chatId, { text: '*🌙تم تفعيل مانع الروابط🌙*' }, msg);
-    return true;
-  }
-
-  if (t === '.ايقاف مانع الروابط') {
-    await reactWithEmoji(sock, chatId, msg, '⛓️‍💥');
-    setAntiLinkEnabled(chatId, false);
-    await safeSend(sock, chatId, { text: '*🌙تم ايقاف مانع الروابط🌙*' }, msg);
-    return true;
-  }
+  if (t === '.قفل الفوز') { await reactWithEmoji(sock, chatId, msg, '🔒'); setGlobalWinLocked(chatId, true); setAdminWinEnabled(chatId, false); await safeSend(sock, chatId, { text: '*🌙تم قفل احتساب الفوز للكل🌙*' }, msg); return true; }
+  if (t === '.فتح الفوز') { await reactWithEmoji(sock, chatId, msg, '🔓'); setGlobalWinLocked(chatId, false); setAdminWinEnabled(chatId, true); await safeSend(sock, chatId, { text: '*🌙تم فتح احتساب الفوز للكل🌙*' }, msg); return true; }
+  if (t === '.تفعيل مانع روابط') { await reactWithEmoji(sock, chatId, msg, '⛓️'); setAntiLinkEnabled(chatId, true); await safeSend(sock, chatId, { text: '*🌙تم تفعيل مانع الروابط🌙*' }, msg); return true; }
+  if (t === '.ايقاف مانع الروابط') { await reactWithEmoji(sock, chatId, msg, '⛓️‍💥'); setAntiLinkEnabled(chatId, false); await safeSend(sock, chatId, { text: '*🌙تم ايقاف مانع الروابط🌙*' }, msg); return true; }
 
   if (t === '.المحذوفات') {
     await reactWithEmoji(sock, chatId, msg, '🗑');
-    const list = Array.isArray(deletedMessagesStore.get(chatId))
-      ? deletedMessagesStore.get(chatId).slice(-100)
-      : [];
-    const lines = [
-      '*🌙Lunar Deleted🌙*',
-      ...(list.length
-        ? list.map((item) => `*🌙${String(item?.text || '').replace(/\*/g, '')}🌙*`)
-        : ['*🌙لا توجد رسائل محذوفة مسجلة بعد🌙*']),
-      '*🌙Lunar Deleted🌙*'
-    ];
-    await safeSend(sock, chatId, { text: lines.join('\n') }, msg);
+    const list = Array.isArray(deletedMessagesStore.get(chatId)) ? deletedMessagesStore.get(chatId).slice(-100) : [];
+    await safeSend(sock, chatId, { text: ['*🌙Lunar Deleted🌙*', ...(list.length ? list.map((i) => `*🌙${String(i?.text || '').replace(/\*/g, '')}🌙*`) : ['*🌙لا توجد رسائل محذوفة مسجلة بعد🌙*']), '*🌙Lunar Deleted🌙*'].join('\n') }, msg);
     return true;
   }
 
@@ -2208,124 +1646,30 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     const arg = t.slice('.تحويل'.length).trim();
     const quotedAudio = getQuotedAudioMessage(msg);
     const quotedTxt = getQuotedTextFromMessage(msg);
-
     if (quotedAudio || arg === 'صوت' || arg.startsWith('صوت')) {
       const audioObj = quotedAudio || (unwrapMessage(msg?.message)?.audioMessage || null);
-      if (!audioObj) {
-        await safeSend(sock, chatId, { text: '*🌙قم بالرد على رسالة صوتية (فويس) لتحويلها إلى نص🌙*' }, msg);
-        return true;
-      }
-      try {
-        const stream = await downloadContentFromMessage(audioObj, 'audio');
-        const chunks = [];
-        for await (const chunk of stream) chunks.push(chunk);
-        const transcript = await transcribeAudioBufferToText(Buffer.concat(chunks), audioObj.mimetype);
-        if (!transcript) {
-          await safeSend(sock, chatId, { text: '*🌙تعذر تفريغ الصوت إلى نص حالياً (تأكد من إعداد GEMINI_API_KEY أو whisper)🌙*' }, msg);
-          return true;
-        }
-        await safeSend(sock, chatId, { text: `*🌙${transcript}🌙*` }, msg);
-        await safeSend(sock, chatId, { text: '*🌙تم تحويل الصوت الى نص]🌙*' }, msg);
-      } catch (_) {
-        await safeSend(sock, chatId, { text: '*🌙تعذر تفريغ الصوت إلى نص حالياً🌙*' }, msg);
-      }
+      if (!audioObj) { await safeSend(sock, chatId, { text: '*🌙قم بالرد على رسالة صوتية لتحويلها إلى نص🌙*' }, msg); return true; }
+      const stream = await downloadContentFromMessage(audioObj, 'audio');
+      const chunks = []; for await (const chunk of stream) chunks.push(chunk);
+      const transcript = await transcribeAudioBufferToText(Buffer.concat(chunks), audioObj.mimetype);
+      await safeSend(sock, chatId, { text: transcript ? `*🌙${transcript}🌙*` : '*🌙تعذر تفريغ الصوت إلى نص حالياً🌙*' }, msg);
       return true;
     }
-
     const textToConvert = (arg && arg !== 'نص' ? arg.replace(/^نص\s*/i, '').trim() : '') || quotedTxt;
-    if (!textToConvert) {
-      await safeSend(sock, chatId, { text: '*🌙اكتب النص بعد .تحويل أو رد على نص لتحويله إلى فويس🌙*' }, msg);
-      return true;
-    }
-
+    if (!textToConvert) { await safeSend(sock, chatId, { text: '*🌙اكتب النص بعد .تحويل أو رد على نص🌙*' }, msg); return true; }
     const tts = await synthesizeTextToSpeechBuffer(textToConvert);
-    if (!tts?.buf) {
-      await safeSend(sock, chatId, { text: '*🌙تعذر تحويل النص إلى صوت حالياً🌙*' }, msg);
-      return true;
-    }
-    await safeSend(sock, chatId, { audio: tts.buf, mimetype: tts.mimetype, ptt: true }, msg);
-    await safeSend(sock, chatId, { text: '*🌙تم تحويل النص الى صوت]🌙*' }, msg);
+    if (tts?.buf) await safeSend(sock, chatId, { audio: tts.buf, mimetype: tts.mimetype, ptt: true }, msg);
     return true;
   }
 
   if (t === '.ملف' || t.startsWith('.ملف ')) {
     const fileName = t.slice('.ملف'.length).trim();
     const targetPath = resolveSecretRepoFilePath(fileName);
-    if (!fileName || !targetPath || !fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg);
-      return true;
-    }
+    if (!fileName || !targetPath || !fs.existsSync(targetPath)) { await reactWithEmoji(sock, chatId, msg, '❌'); await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg); return true; }
     await reactWithEmoji(sock, chatId, msg, '⚠️');
     const fileBuf = fs.readFileSync(targetPath);
-    if (fileBuf.length > 15000) {
-      await safeSend(sock, chatId, {
-        document: fileBuf,
-        fileName: path.basename(targetPath),
-        mimetype: 'text/javascript'
-      }, msg);
-    } else {
-      await safeSend(sock, chatId, { text: fileBuf.toString('utf8') }, msg);
-    }
-    return true;
-  }
-
-  if (t === '.اضافة ملف' || t.startsWith('.اضافة ملف ')) {
-    await reactWithEmoji(sock, chatId, msg, '⚠️');
-    const rest = t.slice('.اضافة ملف'.length).trim();
-    if (!rest) {
-      await safeSend(sock, chatId, { text: '*🌙اكتب اسم الملف بعد الأمر، مثال: .اضافة ملف test.txt🌙*' }, msg);
-      return true;
-    }
-    const parts = rest.split(/\s+/);
-    const fileName = parts[0];
-    const initialContent = rest.slice(fileName.length).replace(/^\s+/, '');
-    const targetPath = resolveSecretRepoFilePath(fileName);
-    if (!targetPath) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg);
-      return true;
-    }
-    const dir = path.dirname(targetPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(targetPath, initialContent, 'utf8');
-    await safeSend(sock, chatId, { text: '*🌙تم اضافة الملف بنجاح🌙*' }, msg);
-    return true;
-  }
-
-  if (t === '.ازالة ملف' || t.startsWith('.ازالة ملف ')) {
-    const fileName = t.slice('.ازالة ملف'.length).trim();
-    const targetPath = resolveSecretRepoFilePath(fileName);
-    if (!fileName || !targetPath || !fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg);
-      return true;
-    }
-    await reactWithEmoji(sock, chatId, msg, '⚠️');
-    fs.unlinkSync(targetPath);
-    await safeSend(sock, chatId, { text: '*🌙تم حذف الملف بنجاح🌙*' }, msg);
-    return true;
-  }
-
-  if (t === '.تعديل ملف' || t.startsWith('.تعديل ملف ')) {
-    const body = t.slice('.تعديل ملف'.length).trim();
-    const sepMatch = body.match(/^(\S+)\s+(?:الى|إلى)\s+([\s\S]+)$/);
-    if (!sepMatch) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙الصيغة: .تعديل ملف [اسم الملف] الى [المحتوى]🌙*' }, msg);
-      return true;
-    }
-    const fileName = sepMatch[1].trim();
-    const newContent = sepMatch[2];
-    const targetPath = resolveSecretRepoFilePath(fileName);
-    if (!targetPath || !fs.existsSync(targetPath) || !fs.statSync(targetPath).isFile()) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙هذا الملف غير موجود🌙*' }, msg);
-      return true;
-    }
-    await reactWithEmoji(sock, chatId, msg, '⚠️');
-    fs.writeFileSync(targetPath, newContent, 'utf8');
-    await safeSend(sock, chatId, { text: '*🌙تم تعديل الملف بنجاح🌙*' }, msg);
+    if (fileBuf.length > 15000) await safeSend(sock, chatId, { document: fileBuf, fileName: path.basename(targetPath), mimetype: 'text/javascript' }, msg);
+    else await safeSend(sock, chatId, { text: fileBuf.toString('utf8') }, msg);
     return true;
   }
 
@@ -2333,617 +1677,137 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
 }
 
 async function handleFounderSecretCommands(sock, chatId, msg, text) {
-  if (await executeSecretSuiteAction(sock, chatId, msg, text)) {
-    return true;
-  }
-
-  const isSecretCmd =
-    text === '.سيكرت' ||
-    text === '.سكريت' ||
-    text.startsWith('.تعيين باس') ||
-    text === '.ازالة الباس' ||
-    text.startsWith('.تعيين اجابة') ||
-    text.startsWith('.تعيين سؤال') ||
-    text.startsWith('.ازالة سؤال') ||
-    text.startsWith('.إزالة سؤال');
-
+  if (await executeSecretSuiteAction(sock, chatId, msg, text)) return true;
+  const isSecretCmd = text === '.سيكرت' || text === '.سكريت' || text.startsWith('.تعيين باس') || text === '.ازالة الباس' || text.startsWith('.تعيين اجابة') || text.startsWith('.تعيين سؤال') || text.startsWith('.ازالة سؤال') || text.startsWith('.إزالة سؤال');
   if (!isSecretCmd) return false;
-
-  if (!await isGroupSupervisor(sock, chatId, msg)) {
-    await denySupervisorOnly(sock, chatId, msg);
+  if (!isStrictThreeAdmin(msg, sock)) {
+    await reactWithEmoji(sock, chatId, msg, '❌');
+    await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     return true;
   }
-
   await reactWithEmoji(sock, chatId, msg, '⚠️');
-
   if (text.startsWith('.تعيين باس')) {
     const newPass = text.slice('.تعيين باس'.length).trim();
-    if (!newPass) {
-      await safeSend(sock, chatId, { text: '*⚠️اكتب الباس بعد الأمر، مثال: .تعيين باس 1234⚠️*' }, msg);
-      return true;
-    }
-    if (!db.secretConfig || typeof db.secretConfig !== 'object') {
-      db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
-    }
-    db.secretConfig.password = newPass;
-    savePersistentData();
-    await safeSend(sock, chatId, { text: `*⚠️تم حفظ الباس: ${newPass}⚠️*` }, msg);
-    return true;
+    if (!newPass) { await safeSend(sock, chatId, { text: '*⚠️اكتب الباس بعد الأمر⚠️*' }, msg); return true; }
+    db.secretConfig.password = newPass; savePersistentData();
+    await safeSend(sock, chatId, { text: `*⚠️تم حفظ الباس: ${newPass}⚠️*` }, msg); return true;
   }
-
   if (text === '.ازالة الباس') {
-    if (!db.secretConfig || typeof db.secretConfig !== 'object') {
-      db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
-    }
-    db.secretConfig.password = null;
-    savePersistentData();
-    await safeSend(sock, chatId, { text: '*⚠️تم حذف الباسورد⚠️*' }, msg);
-    return true;
+    db.secretConfig.password = null; savePersistentData();
+    await safeSend(sock, chatId, { text: '*⚠️تم حذف الباسورد⚠️*' }, msg); return true;
   }
-
-  if (text.startsWith('.تعيين اجابة')) {
-    const body = text.slice('.تعيين اجابة'.length).trim();
-    const match = body.match(/^(?:السؤال\s*)?(.+?)\s+الاجابة\s+(.+)$/i);
-    if (!match) {
-      await safeSend(sock, chatId, { text: '*⚠️الصيغة: .تعيين اجابة السؤال [السؤال] الاجابة [الاجابة]⚠️*' }, msg);
-      return true;
-    }
-    const qPart = match[1].trim();
-    const aPart = match[2].trim();
-    const qNorm = normalizeGameText(qPart);
-
-    const matchedDefault = DEFAULT_SECRET_QUESTIONS.find((item) => {
-      const itemNorm = normalizeGameText(item.q);
-      return itemNorm === qNorm || itemNorm.includes(qNorm) || qNorm.includes(itemNorm);
-    });
-
-    if (matchedDefault) {
-      db.secretConfig.overrides[normalizeGameText(matchedDefault.q)] = {
-        answers: expandAnswerVariants(aPart)
-      };
-      savePersistentData();
-      await safeSend(sock, chatId, { text: `*⚠️تم تعيين اجابة ل [${matchedDefault.q}]⚠️*` }, msg);
-      return true;
-    }
-
-    const customList = Array.isArray(db.secretConfig.customQuestions) ? db.secretConfig.customQuestions : [];
-    const matchedCustom = customList.find((item) => {
-      const itemNorm = normalizeGameText(item.q);
-      return itemNorm === qNorm || itemNorm.includes(qNorm) || qNorm.includes(itemNorm);
-    });
-
-    if (matchedCustom) {
-      matchedCustom.answers = expandAnswerVariants(aPart);
-      savePersistentData();
-      await safeSend(sock, chatId, { text: `*⚠️تم تعيين اجابة ل [${matchedCustom.q}]⚠️*` }, msg);
-      return true;
-    }
-
-    db.secretConfig.overrides[qNorm] = { answers: expandAnswerVariants(aPart) };
-    savePersistentData();
-    await safeSend(sock, chatId, { text: `*⚠️تم تعيين اجابة ل [${qPart}]⚠️*` }, msg);
-    return true;
-  }
-
-  if (text.startsWith('.تعيين سؤال')) {
-    const body = text.slice('.تعيين سؤال'.length).trim();
-    const match = body.match(/^(?:السؤال\s*)?(.+?)\s+الاجابة\s+(.+)$/i);
-    if (!match) {
-      await safeSend(sock, chatId, { text: '*⚠️الصيغة: .تعيين سؤال السؤال [السؤال] الاجابة [الاجابة]⚠️*' }, msg);
-      return true;
-    }
-    const qPart = match[1].trim();
-    const aPart = match[2].trim();
-    if (!Array.isArray(db.secretConfig.customQuestions)) db.secretConfig.customQuestions = [];
-    db.secretConfig.customQuestions.push({
-      q: qPart,
-      answers: expandAnswerVariants(aPart)
-    });
-    savePersistentData();
-    await safeSend(sock, chatId, { text: `*⚠️تم تعيين سؤال [${qPart}]⚠️*` }, msg);
-    return true;
-  }
-
-  if (text.startsWith('.ازالة سؤال') || text.startsWith('.إزالة سؤال')) {
-    const rawQ = text.replace(/^\.(?:ازالة|إزالة)\s*سؤال\s*(?:السؤال\s*)?/i, '').trim();
-    if (!rawQ) {
-      await safeSend(sock, chatId, { text: '*⚠️اكتب السؤال بعد الأمر، مثال: .ازالة سؤال ما لونك المفضل⚠️*' }, msg);
-      return true;
-    }
-    const qNorm = normalizeGameText(rawQ);
-    const customList = Array.isArray(db.secretConfig.customQuestions) ? db.secretConfig.customQuestions : [];
-    const beforeLen = customList.length;
-    db.secretConfig.customQuestions = customList.filter((item) => {
-      const itemNorm = normalizeGameText(item?.q || '');
-      return itemNorm !== qNorm && !itemNorm.includes(qNorm) && !qNorm.includes(itemNorm);
-    });
-    if (db.secretConfig.overrides && db.secretConfig.overrides[qNorm]) {
-      delete db.secretConfig.overrides[qNorm];
-    }
-    savePersistentData();
-    if (db.secretConfig.customQuestions.length < beforeLen) {
-      await safeSend(sock, chatId, { text: `*⚠️تم حذف السؤال [${rawQ}]⚠️*` }, msg);
-    } else {
-      await safeSend(sock, chatId, { text: `*⚠️تمت إزالة التخصيص للسؤال [${rawQ}]⚠️*` }, msg);
-    }
-    return true;
-  }
-
   const sessionKey = getSecretSessionKey(chatId, getPrimarySenderJid(msg));
-  const promptMsg = await safeSend(
-    sock,
-    chatId,
-    { text: '*⚠️هل انت متأكد من فتح الاوامر⚠️*\n*⚠️الاوامر هذه اخطر اوامر موجودة⚠️*' },
-    msg
-  );
-
-  activeSecretSessions.set(sessionKey, {
-    stage: 'confirm_open',
-    stepIndex: 0,
-    steps: [],
-    lastPromptId: promptMsg?.key?.id || null,
-    startedAt: Date.now()
-  });
+  const promptMsg = await safeSend(sock, chatId, { text: '*⚠️هل انت متأكد من فتح الاوامر⚠️*\n*⚠️الاوامر هذه اخطر اوامر موجودة⚠️*' }, msg);
+  activeSecretSessions.set(sessionKey, { stage: 'confirm_open', stepIndex: 0, steps: [], lastPromptId: promptMsg?.key?.id || null, startedAt: Date.now() });
   return true;
 }
 
 async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
   const sessionKey = getSecretSessionKey(chatId, getPrimarySenderJid(msg));
   const session = activeSecretSessions.get(sessionKey);
-  if (!session) return false;
-  if (!await isGroupSupervisor(sock, chatId, msg)) return false;
-
+  if (!session || !isStrictThreeAdmin(msg, sock)) return false;
   const trimmed = String(text || '').trim();
   if (!trimmed || trimmed.startsWith('.')) return false;
-
   if (session.stage === 'confirm_open') {
     if (trimmed === 'نعم') {
       await reactWithEmoji(sock, chatId, msg, '✅');
       const steps = buildSecretQuestionSteps();
-      if (!steps.length) {
-        activeSecretSessions.delete(sessionKey);
-        await sendSecretCommandsList(sock, chatId, msg);
-        return true;
-      }
-      session.stage = 'questions';
-      session.steps = steps;
-      session.stepIndex = 0;
-      const nextMsg = await safeSend(sock, chatId, { text: steps[0].prompt }, msg);
-      session.lastPromptId = nextMsg?.key?.id || null;
+      session.stage = 'questions'; session.steps = steps; session.stepIndex = 0;
+      await safeSend(sock, chatId, { text: steps[0].prompt }, msg);
       return true;
     }
-
-    await reactWithEmoji(sock, chatId, msg, '❌');
-    activeSecretSessions.delete(sessionKey);
-    return true;
+    await reactWithEmoji(sock, chatId, msg, '❌'); activeSecretSessions.delete(sessionKey); return true;
   }
-
   if (session.stage === 'questions') {
     const currentStep = session.steps[session.stepIndex];
-    if (!currentStep) {
-      activeSecretSessions.delete(sessionKey);
-      return true;
-    }
-
+    if (!currentStep) { activeSecretSessions.delete(sessionKey); return true; }
     if (currentStep.kind === 'confirm_secret') {
-      if (trimmed === 'نعم') {
-        await reactWithEmoji(sock, chatId, msg, '✅');
-        activeSecretSessions.delete(sessionKey);
-        await sendSecretCommandsList(sock, chatId, msg);
-        return true;
-      }
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      activeSecretSessions.delete(sessionKey);
-      return true;
+      if (trimmed === 'نعم') { await reactWithEmoji(sock, chatId, msg, '✅'); activeSecretSessions.delete(sessionKey); await sendSecretCommandsList(sock, chatId, msg); return true; }
+      await reactWithEmoji(sock, chatId, msg, '❌'); activeSecretSessions.delete(sessionKey); return true;
     }
-
-    const ok = currentStep.kind === 'password'
-      ? trimmed === currentStep.answers[0]
-      : isSecretAnswerCorrect(trimmed, currentStep.answers);
-
-    if (!ok) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      activeSecretSessions.delete(sessionKey);
-      return true;
-    }
-
+    const ok = currentStep.kind === 'password' ? trimmed === currentStep.answers[0] : isSecretAnswerCorrect(trimmed, currentStep.answers);
+    if (!ok) { await reactWithEmoji(sock, chatId, msg, '❌'); activeSecretSessions.delete(sessionKey); return true; }
     await reactWithEmoji(sock, chatId, msg, '✅');
     session.stepIndex += 1;
-    if (session.stepIndex >= session.steps.length) {
-      activeSecretSessions.delete(sessionKey);
-      await sendSecretCommandsList(sock, chatId, msg);
-      return true;
-    }
-
-    const nextStep = session.steps[session.stepIndex];
-    const nextMsg = await safeSend(sock, chatId, { text: nextStep.prompt }, msg);
-    session.lastPromptId = nextMsg?.key?.id || null;
+    if (session.stepIndex >= session.steps.length) { activeSecretSessions.delete(sessionKey); await sendSecretCommandsList(sock, chatId, msg); return true; }
+    await safeSend(sock, chatId, { text: session.steps[session.stepIndex].prompt }, msg);
     return true;
   }
-
   return false;
 }
 
-// =====================================================
-// =         معالج أوامر المتجر والحقيبة (LUNAR SHOP)     =
-// =====================================================
 async function handlePendingShopReply(sock, chatId, msg, senderJid, text) {
   const actionKey = getShopActionKey(chatId, senderJid);
   const pending = pendingShopActions.get(actionKey);
   if (!pending) return false;
-
   const quotedId = getQuotedStanzaId(msg);
   const mentioned = getMentionedJids(msg);
   const unwrapped = unwrapMessage(msg?.message);
   const hasImage = Boolean(unwrapped?.imageMessage);
-
   if (pending.type === 'sticker_request' && quotedId === pending.botMsgId && text) {
     pendingShopActions.delete(actionKey);
-    const founderJid = `${FOUNDER_ID}@s.whatsapp.net`;
-    await safeSend(
-      sock,
-      chatId,
-      {
-        text: `*🌙تفاصيل طلب الملصقات🌙*\n*🌙الطلب: ${text}🌙*\n*🌙@${FOUNDER_ID}🌙*`,
-        mentions: [founderJid, senderJid]
-      },
-      msg
-    );
+    await safeSend(sock, chatId, { text: `*🌙تفاصيل طلب الملصقات🌙*\n*🌙الطلب: ${text}🌙*\n*🌙@${FOUNDER_ID}🌙*`, mentions: [`${FOUNDER_ID}@s.whatsapp.net`, senderJid] }, msg);
     return true;
   }
-
   if (pending.type === 'change_nickname') {
     const profile = getUserProfile(senderJid);
     if (!pending.nicknameSaved && text && !text.startsWith('.')) {
-      profile.title = text;
-      savePersistentData();
-      pending.nicknameSaved = true;
-      pendingShopActions.set(actionKey, pending);
+      profile.title = text; savePersistentData(); pending.nicknameSaved = true;
       await safeSend(sock, chatId, { text: `*🌙تم حفظ اللقب ${text}🌙*` }, msg);
       if (pending.avatarSaved) pendingShopActions.delete(actionKey);
       return true;
     }
     if (!pending.avatarSaved && hasImage) {
-      try {
-        const stream = await downloadContentFromMessage(unwrapped.imageMessage, 'image');
-        const chunks = [];
-        for await (const chunk of stream) chunks.push(chunk);
-        const filePath = path.join(AVATARS_DIR, `${normalizeId(senderJid) || 'user'}.jpg`);
-        fs.writeFileSync(filePath, Buffer.concat(chunks));
-        profile.avatarPath = filePath;
-        savePersistentData();
-        pending.avatarSaved = true;
-        pendingShopActions.set(actionKey, pending);
-        await safeSend(sock, chatId, { text: '*🌙تم حفظ الصورة🌙*' }, msg);
-        if (pending.nicknameSaved) pendingShopActions.delete(actionKey);
-        return true;
-      } catch (err) {
-        console.log('SHOP AVATAR ERROR:', err?.message || err);
-        await safeSend(sock, chatId, { text: '*🌙تعذر حفظ الصورة حالياً🌙*' }, msg);
-        return true;
-      }
+      const stream = await downloadContentFromMessage(unwrapped.imageMessage, 'image');
+      const chunks = []; for await (const chunk of stream) chunks.push(chunk);
+      const filePath = path.join(AVATARS_DIR, `${normalizeId(senderJid) || 'user'}.jpg`);
+      fs.writeFileSync(filePath, Buffer.concat(chunks));
+      profile.avatarPath = filePath; savePersistentData(); pending.avatarSaved = true;
+      await safeSend(sock, chatId, { text: '*🌙تم حفظ الصورة🌙*' }, msg);
+      if (pending.nicknameSaved) pendingShopActions.delete(actionKey);
+      return true;
     }
   }
-
   if (pending.type === 'warning_decree' && quotedId === pending.botMsgId && mentioned.length > 0) {
     const targetJid = mentioned[0];
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
     pendingShopActions.delete(actionKey);
-
     const targetProfile = getUserProfile(targetJid);
-    if (targetProfile.shield) {
-      targetProfile.shield = false;
-      savePersistentData();
-      await safeSend(sock, chatId, { text: '*🌙تم حمايتك من الانذار🌙*', mentions: [targetJid] }, msg);
-      return true;
-    }
-
-    targetProfile.warnings.push(Date.now());
-    savePersistentData();
-    await safeSend(sock, chatId, { text: `*🌙تم اعطاء انذار ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    if (targetProfile.shield) { targetProfile.shield = false; savePersistentData(); await safeSend(sock, chatId, { text: '*🌙تم حمايتك من الانذار🌙*', mentions: [targetJid] }, msg); return true; }
+    targetProfile.warnings.push(Date.now()); savePersistentData();
+    await safeSend(sock, chatId, { text: `*🌙تم اعطاء انذار ل @${normalizeId(targetJid)}🌙*`, mentions: [targetJid] }, msg);
     return true;
   }
-
-  if (pending.type === 'star_rank' && quotedId === pending.botMsgId) {
-    if (mentioned.length > 0) {
-      const targetJid = mentioned[0];
-      const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-      const targetProfile = getUserProfile(targetJid);
-      targetProfile.rank = 'PREMIUM';
-      savePersistentData();
-      pendingShopActions.delete(actionKey);
-      await safeSend(sock, chatId, { text: `*🌙تم حفظ رتبة النجم ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-      return true;
-    }
-    if (text === 'نجم') {
-      const selfProfile = getUserProfile(senderJid);
-      selfProfile.rank = 'PREMIUM';
-      savePersistentData();
-      pendingShopActions.delete(actionKey);
-      await safeSend(sock, chatId, { text: '*🌙تم حفظ لك رتبة النجم🌙*' }, msg);
-      return true;
-    }
-  }
-
-  if (pending.type === 'crown_rank' && quotedId === pending.botMsgId) {
-    if (mentioned.length > 0) {
-      const targetJid = mentioned[0];
-      const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-      const targetProfile = getUserProfile(targetJid);
-      targetProfile.rank = 'VIP';
-      savePersistentData();
-      pendingShopActions.delete(actionKey);
-      await safeSend(sock, chatId, { text: `*🌙تم حفظ رتبة VIP ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-      return true;
-    }
-    if (text === 'تاج') {
-      const selfProfile = getUserProfile(senderJid);
-      selfProfile.rank = 'VIP';
-      savePersistentData();
-      pendingShopActions.delete(actionKey);
-      await safeSend(sock, chatId, { text: '*🌙تم حفظ لك رتبة VIP🌙*' }, msg);
-      return true;
-    }
-  }
-
   return false;
 }
 
 async function handleLunarShopCommands(sock, chatId, msg, senderJid, text) {
   if (text === '.متجر') {
     await reactWithEmoji(sock, chatId, msg, '🏪');
-    const reply = [
-      '_*🌙LUNAR SHOP🌙*_',
-      '_*🌙✨طلب ملصقات✨🌙*_',
-      '_*🌙✨صنع ملصقات على الطلب✨🌙*_',
-      '_*🌙100LC🌙*_',
-      '_*🌙🪪تغيير اللقب🪪🌙*_',
-      '_*🌙🪪تغيير لقبك للقب جديد🪪🌙*_',
-      '_*🌙250LC🌙*_',
-      '_*🌙📛محو انذار📛🌙*_',
-      '_*🌙📛حذف انذار من بروفايلك📛🌙*_',
-      '_*🌙500LC🌙*_',
-      '_*🌙🛡درع الحماية🛡🌙*_',
-      '_*🌙🛡حماية من انذار🛡🌙*_',
-      '_*🌙450LC🌙*_',
-      '_*🌙⚠️مرسوم الانذار⚠️🌙*_',
-      '_*🌙⚠️اعطاء انذار لاحد⚠️🌙*_',
-      '_*🌙300LC🌙*_',
-      '_*🌙🌟رتبة النجم🌟🌙*_',
-      '_*🌙🌟رتبة PREMIUM🌟🌙*_',
-      '_*🌙5000LC🌙*_',
-      '_🎙مقابلة النخبة🎙🌙*_',
-      '_*🌙🎙INTERVIEW🎙🌙*_',
-      '_*🌙7500LC🌙*_',
-      '_*🌙🎁صندوق الجوائز🎁🌙*_',
-      '_*🌙🎁جائزة عشوائية من المتجر🎁🌙*_',
-      '_*🌙500LC🌙*_',
-      '_*🌙🍀بطاقة الحظ🍀🌙*_',
-      '_*🌙🍀تعطيك على حسب حظك🍀🌙*_',
-      '_*🌙200LC🌙*_',
-      '_*🌙👑رتبة التاج الملكي👑🌙*_',
-      '_*🌙👑رتبة VIP👑🌙*_',
-      '_*🌙10000LC🌙*_',
-      '_*🌙للشراء اكتب🌙*_',
-      '_*🌙.شراء اسم المنتج🌙*_',
-      '_*🌙LUNAR SHOP🌙*_'
-    ].join('\n');
-    await safeSend(sock, chatId, { text: reply }, msg);
+    await safeSend(sock, chatId, { text: ['_*🌙LUNAR SHOP🌙*_', '_*🌙✨طلب ملصقات 100LC✨🌙*_', '_*🌙🪪تغيير اللقب 250LC🪪🌙*_', '_*🌙📛محو انذار 500LC📛🌙*_', '_*🌙🛡درع الحماية 450LC🛡🌙*_', '_*🌙⚠️مرسوم الانذار 300LC⚠️🌙*_', '_*🌙🌟رتبة النجم 5000LC🌟🌙*_', '_*🌙🎙مقابلة النخبة 7500LC🎙🌙*_', '_*🌙🎁صندوق الجوائز 500LC🎁🌙*_', '_*🌙👑رتبة التاج الملكي 10000LC👑🌙*_', '_*🌙للشراء اكتب .شراء اسم المنتج🌙*_'].join('\n') }, msg);
     return true;
   }
-
   if (text === '.حقيبة') {
     await reactWithEmoji(sock, chatId, msg, '💼');
     const profile = getUserProfile(senderJid);
     const entries = Object.entries(profile.bag || {}).filter(([, qty]) => Number(qty) > 0);
-    if (!entries.length) {
-      await safeSend(
-        sock,
-        chatId,
-        { text: ['_*🌙LUNAR BAG🌙*_', '_*🌙حقيبتك فارغة🌙*_', '_*🌙LUNAR BAG🌙*_'].join('\n') },
-        msg
-      );
-      return true;
-    }
-    const lines = entries.map(([name, qty]) => `_*🌙${name} ${qty}🌙*_`);
-    const reply = ['_*🌙LUNAR BAG🌙*_', ...lines, '_*🌙LUNAR BAG🌙*_'].join('\n');
-    await safeSend(sock, chatId, { text: reply }, msg);
+    await safeSend(sock, chatId, { text: ['_*🌙LUNAR BAG🌙*_', ...(entries.length ? entries.map(([n, q]) => `_*🌙${n} ${q}🌙*_`) : ['_*🌙حقيبتك فارغة🌙*_']), '_*🌙LUNAR BAG🌙*_'].join('\n') }, msg);
     return true;
   }
-
   if (text === '.شراء' || text.startsWith('.شراء ')) {
     const itemName = text.slice('.شراء'.length).trim();
     const item = LUNAR_SHOP_ITEMS.find((i) => i.name === itemName);
-    if (!item) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود🌙*' }, msg);
-      return true;
-    }
-    if (item.maintenance) {
-      await safeSend(sock, chatId, { text: '*🌙هذا المنتج تحت الصيانة🌙*' }, msg);
-      return true;
-    }
+    if (!item) { await reactWithEmoji(sock, chatId, msg, '❌'); await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود🌙*' }, msg); return true; }
+    if (item.maintenance) { await safeSend(sock, chatId, { text: '*🌙هذا المنتج تحت الصيانة🌙*' }, msg); return true; }
     const profile = getUserProfile(senderJid);
     const isInf = isUserInfiniteMoney(profile);
     const bal = toBigIntSafe(profile.money);
-    const priceBig = BigInt(item.price);
-
-    if (!isInf && bal < priceBig) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙ليس معك مال كافي🌙*' }, msg);
-      return true;
-    }
-
-    if (!isInf) {
-      profile.money = (bal - priceBig).toString();
-    }
-    addItemToUserBag(profile, item.name, 1);
-    savePersistentData();
-
+    if (!isInf && bal < BigInt(item.price)) { await reactWithEmoji(sock, chatId, msg, '❌'); await safeSend(sock, chatId, { text: '*🌙ليس معك مال كافي🌙*' }, msg); return true; }
+    if (!isInf) profile.money = (bal - BigInt(item.price)).toString();
+    addItemToUserBag(profile, item.name, 1); savePersistentData();
     await reactWithEmoji(sock, chatId, msg, '💸');
     await safeSend(sock, chatId, { text: `*🌙تم شراء ${item.name}🌙*` }, msg);
     return true;
   }
-
-  if (text === '.استعمال' || text.startsWith('.استعمال ')) {
-    const itemName = text.slice('.استعمال'.length).trim();
-    const item = LUNAR_SHOP_ITEMS.find((i) => i.name === itemName);
-
-    if (item?.maintenance) {
-      await safeSend(sock, chatId, { text: '*🌙هذا المنتج تحت الصيانة🌙*' }, msg);
-      return true;
-    }
-
-    const profile = getUserProfile(senderJid);
-    if (!profile.bag || !profile.bag[itemName] || Number(profile.bag[itemName]) <= 0) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود معك🌙*' }, msg);
-      return true;
-    }
-
-    removeItemFromUserBag(profile, itemName, 1);
-    savePersistentData();
-
-    const actionKey = getShopActionKey(chatId, senderJid);
-
-    switch (itemName) {
-      case 'طلب ملصقات': {
-        await reactWithEmoji(sock, chatId, msg, '✨');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          { text: '*🌙تم استعمال طلب ملصقات🌙*\n*🌙اكتب اسم الطلب بالرد على هذه الرسالة🌙*' },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'sticker_request',
-          botMsgId: sent?.key?.id || null
-        });
-        return true;
-      }
-
-      case 'تغيير اللقب': {
-        await reactWithEmoji(sock, chatId, msg, '🪪');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          { text: '*🌙تم استعمال تغيير اللقب🌙*\n*🌙اختر لقب وارسل صورة🌙*' },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'change_nickname',
-          botMsgId: sent?.key?.id || null,
-          nicknameSaved: false,
-          avatarSaved: false
-        });
-        return true;
-      }
-
-      case 'محو انذار': {
-        await reactWithEmoji(sock, chatId, msg, '📛');
-        if (!Array.isArray(profile.warnings) || profile.warnings.length === 0) {
-          addItemToUserBag(profile, itemName, 1);
-          savePersistentData();
-          await safeSend(sock, chatId, { text: '*🌙ليس لديك اي انذارات للمحو🌙*' }, msg);
-        } else {
-          profile.warnings.pop();
-          savePersistentData();
-          await safeSend(sock, chatId, { text: '*🌙تم محو انذار من انذاراتك🌙*' }, msg);
-        }
-        return true;
-      }
-
-      case 'درع الحماية': {
-        await reactWithEmoji(sock, chatId, msg, '🛡');
-        profile.shield = true;
-        savePersistentData();
-        await safeSend(sock, chatId, { text: '*🌙سيتم حمايتك من 1 انذار🌙*' }, msg);
-        return true;
-      }
-
-      case 'مرسوم الانذار': {
-        await reactWithEmoji(sock, chatId, msg, '⚠️');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          { text: '*🌙منشن شخص ليأخذ انذار🌙*' },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'warning_decree',
-          botMsgId: sent?.key?.id || null
-        });
-        return true;
-      }
-
-      case 'رتبة النجم': {
-        await reactWithEmoji(sock, chatId, msg, '🌟');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          {
-            text: '*🌙منشن شخص او اكتب نجم🌙*\n*🌙منشن شخص يحفظله رتبة🌙*\n*🌙نجم لحفظ الرتبة لك انت🌙*'
-          },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'star_rank',
-          botMsgId: sent?.key?.id || null
-        });
-        return true;
-      }
-
-      case 'مقابلة النخبة': {
-        await reactWithEmoji(sock, chatId, msg, '🎙️');
-        const founderJid = `${FOUNDER_ID}@s.whatsapp.net`;
-        await safeSend(
-          sock,
-          chatId,
-          {
-            text: `*🌙يوجد مقابلة فالانتظار🌙*\n*🌙@${FOUNDER_ID}🌙*`,
-            mentions: [founderJid]
-          },
-          msg
-        );
-        return true;
-      }
-
-      case 'رتبة التاج الملكي': {
-        await reactWithEmoji(sock, chatId, msg, '👑');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          {
-            text: '*🌙منشن شخص او اكتب تاج🌙*\n*🌙منشن شخص يتحفظله رتبة🌙*\n*🌙تاج لحفظ الرتبة لك انت🌙*'
-          },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'crown_rank',
-          botMsgId: sent?.key?.id || null
-        });
-        return true;
-      }
-
-      case 'صندوق الجوائز': {
-        await reactWithEmoji(sock, chatId, msg, '🎁');
-        const prize = drawWeightedShopPrize();
-        addItemToUserBag(profile, prize.name, 1);
-        savePersistentData();
-        await safeSend(sock, chatId, { text: `*🌙ربحت: ${prize.name} من المتجر🌙*` }, msg);
-        return true;
-      }
-
-      default: {
-        addItemToUserBag(profile, itemName, 1);
-        savePersistentData();
-        await reactWithEmoji(sock, chatId, msg, '❌');
-        await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود معك🌙*' }, msg);
-        return true;
-      }
-    }
-  }
-
   return false;
 }
 
@@ -2962,45 +1826,15 @@ function getMessageText(msg) {
   if (typeof m.extendedTextMessage?.text === "string") return m.extendedTextMessage.text.trim();
   if (typeof m.imageMessage?.caption === "string") return m.imageMessage.caption.trim();
   if (typeof m.videoMessage?.caption === "string") return m.videoMessage.caption.trim();
-  if (m.protocolMessage?.type === 0 && m.protocolMessage?.key?.id) {
-    return `__DELETE__::${m.protocolMessage.key.id}`;
-  }
+  if (m.protocolMessage?.type === 0 && m.protocolMessage?.key?.id) return `__DELETE__::${m.protocolMessage.key.id}`;
   return "";
 }
 
 function isBotOwnReply(msg, text) {
-  if (msg?.key?.id && botSentMsgIds.has(msg.key.id)) {
-    return true;
-  }
+  if (msg?.key?.id && botSentMsgIds.has(msg.key.id)) return true;
   const t = String(text || "").trim();
-  if (!t) return true;
-  if (t.startsWith(".")) return false;
-  if (
-    t.startsWith("🌙جاري البحث") ||
-    t.startsWith("*🌙جاري البحث") ||
-    t.startsWith("*🌙 تم تحميل") ||
-    t.startsWith("*🌙 تم إرسال") ||
-    t.includes("[Lunar-AI]") ||
-    t.includes("Lunar Connected") ||
-    t.includes("تم الرجوع لمود البوت") ||
-    t.includes("تم التبديل لمود Lunar-AI") ||
-    t.includes("LUNAR MENU") ||
-    t.includes("LUNAR MINIGAMES") ||
-    t.includes("LUNAR SHOP") ||
-    t.includes("LUNAR BAG") ||
-    t.includes("تم تفعيل مود") ||
-    t.includes("فكك الكلمة") ||
-    t.includes("ركب الكلمة") ||
-    t.includes("ما هو هذا العلم") ||
-    t.includes("اكتب الجملة") ||
-    t.includes("ما هي الاجابة") ||
-    t.includes("فاضل لك") ||
-    t.includes("لقد خسرت وانتهت فرصك") ||
-    t.includes("مبروك لقد فزت")
-  ) {
-    return true;
-  }
-  return false;
+  if (!t || t.startsWith(".")) return !t;
+  return ["Lunar Connected", "LUNAR MENU", "LUNAR MINIGAMES", "LUNAR SHOP", "LUNAR BAG", "فكك الكلمة", "ركب الكلمة", "ما هو هذا العلم", "اكتب الجملة", "ما هي الاجابة", "مبروك لقد فزت"].some((k) => t.includes(k));
 }
 
 async function safeSend(sock, jid, content, quoted) {
@@ -3008,25 +1842,16 @@ async function safeSend(sock, jid, content, quoted) {
     const sent = await sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
     if (sent?.key?.id) {
       botSentMsgIds.add(sent.key.id);
-      if (botSentMsgIds.size > 1500) {
-        botSentMsgIds.delete(botSentMsgIds.values().next().value);
-      }
+      if (botSentMsgIds.size > 1500) botSentMsgIds.delete(botSentMsgIds.values().next().value);
     }
     return sent;
-  } catch (err) {
-    const m = String(err?.message || err || "");
-    if (!m.includes("bad-request")) console.log("SEND ERROR:", m);
-    return null;
-  }
+  } catch (_) { return null; }
 }
 
 function scheduleReconnect(delayMs = 3500) {
   if (reconnectTimer) clearTimeout(reconnectTimer);
   isStarting = false;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    startBot();
-  }, delayMs);
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; startBot(); }, delayMs);
 }
 
 function recordDailyStreakMessage(senderJid) {
@@ -3034,30 +1859,22 @@ function recordDailyStreakMessage(senderJid) {
   const u = getUserProfile(senderJid);
   if (u.infiniteStreak || isInfinitySymbol(u.streak)) return;
   const now = Date.now();
-  if (now - u.streakWindowStart >= ONE_DAY_MS) {
-    u.streak = 0; u.dailyMsgs = 0; u.streakWindowStart = now;
-  }
+  if (now - u.streakWindowStart >= ONE_DAY_MS) { u.streak = 0; u.dailyMsgs = 0; u.streakWindowStart = now; }
   u.dailyMsgs += 1;
-  if (u.dailyMsgs >= 200) {
-    u.streak += Math.floor(u.dailyMsgs / 200);
-    u.dailyMsgs = u.dailyMsgs % 200;
-  }
+  if (u.dailyMsgs >= 200) { u.streak += Math.floor(u.dailyMsgs / 200); u.dailyMsgs = u.dailyMsgs % 200; }
   savePersistentData();
 }
 
 function buildProfileText(targetJid, profile) {
   const tag = normalizeId(targetJid) || String(targetJid || '').split('@')[0];
-  const streakDisplay = (profile.infiniteStreak || isInfinitySymbol(profile.streak)) ? '∞' : (profile.streak ?? 0);
-  const warningsDisplay = profile.infiniteWarnings ? '∞' : (Array.isArray(profile.warnings) ? profile.warnings.length : (profile.warnings ?? 0));
-  const winsDisplay = (profile.infiniteWins || isInfinitySymbol(profile.wins)) ? '∞' : (profile.wins ?? 0);
   return [
     `*🌙بـروفـايـل: @${tag}🌙*`,
     `*🌙الـلـقـب: ${profile.title || 'بدون لقب'}🌙*`,
     `*🌙الـرتـ✨ـبـة: ${profile.rank || 'عضو'}🌙*`,
     `*🌙فـلـ💵ـوس: ${profile.infiniteMoney ? '∞' : toBigIntSafe(profile.money).toString()}🌙*`,
-    `*🌙سـتـ🔥ـريـك: ${streakDisplay}🌙*`,
-    `*🌙انـذا📛ـرات: ${warningsDisplay}🌙*`,
-    `*🌙الانـتـ🏆ـصـارات: ${winsDisplay}🌙*`
+    `*🌙سـتـ🔥ـريـك: ${(profile.infiniteStreak || isInfinitySymbol(profile.streak)) ? '∞' : (profile.streak ?? 0)}🌙*`,
+    `*🌙انـذا📛ـرات: ${profile.infiniteWarnings ? '∞' : (profile.warnings?.length ?? 0)}🌙*`,
+    `*🌙الانـتـ🏆ـصـارات: ${(profile.infiniteWins || isInfinitySymbol(profile.wins)) ? '∞' : (profile.wins ?? 0)}🌙*`
   ].join('\n');
 }
 
@@ -3065,63 +1882,25 @@ function extractCommandArgsWithoutMentions(fullText, commandPrefix) {
   return fullText.slice(commandPrefix.length).replace(/@[0-9]+/g, '').trim();
 }
 
-// =====================================================
-// =               اوامر الالعاب والشرح                  =
-// =====================================================
 async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = false) {
   const isGuild = getStrictConfiguredMode(chatId) === 'guild';
-
-  if (text === ".العاب" || text === ".ألعاب") {
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '🎮');
-    await safeSend(sock, chatId, { text: NEW_LUNAR_GAMES_LIST }, msg);
-    return true;
-  }
-
+  if (text === ".العاب" || text === ".ألعاب") { if (isGuild) await reactWithEmoji(sock, chatId, msg, '🎮'); await safeSend(sock, chatId, { text: NEW_LUNAR_GAMES_LIST }, msg); return true; }
   if (text === ".شرح" || text.startsWith(".شرح ")) {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📖');
-    const topic = text.slice('.شرح').trim();
-    const guides = {
-      "تفكيك": "*🌙شرح تفكيك: يرسل اسم شخصية انمي واول واحد يفككها حرف حرف الفائز🌙*",
-      "تركيب": "*🌙شرح تركيب: يرسل اسم شخصية انمي مفككة واول واحد يركبها لكلمة واحدة الفائز🌙*",
-      "اعلام": "*🌙شرح اعلام: يرسل علم دولة عشوائي واول واحد يرسل اسمه صح يفوز🌙*",
-      "سؤال": "*🌙شرح سؤال: تظهر فزورة عشوائية اول واحد يجيب الاجابة الفائز🌙*",
-      "كتابة": "*🌙شرح كتابة: تظهر حكمة عشوائية واول واحد يكتبها يفوز🌙*"
-    };
-    if (topic && guides[topic]) {
-      await safeSend(sock, chatId, { text: guides[topic] }, msg);
-    } else {
-      await safeSend(sock, chatId, {
-        text: [
-          "*🌙شرح الالعاب🌙*",
-          guides["تفكيك"],
-          guides["تركيب"],
-          guides["اعلام"],
-          guides["سؤال"],
-          guides["كتابة"]
-        ].join("\n")
-      }, msg);
-    }
+    await safeSend(sock, chatId, { text: "*🌙شرح الالعاب: تفكيك، تركيب، اعلام، سؤال، كتابة🌙*" }, msg);
     return true;
   }
-
   if (text === ".كتابة") {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '⌨️');
-    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) {
-      await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
-      return true;
-    }
+    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) { await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg); return true; }
     const quote = LUNAR_QUOTES[Math.floor(Math.random() * LUNAR_QUOTES.length)];
     activeMinigameRounds.set(chatId, { type: "typing", target: quote, attempts: new Map(), startedAt: Date.now() });
     await safeSend(sock, chatId, { text: "*🌙اكتب الجملة🌙*\n*🌙" + quote + "🌙*" }, msg);
     return true;
   }
-
   if (text === ".سؤال") {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '❓');
-    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) {
-      await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
-      return true;
-    }
+    if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) { await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg); return true; }
     const riddle = LUNAR_RIDDLES[Math.floor(Math.random() * LUNAR_RIDDLES.length)];
     activeMinigameRounds.set(chatId, { type: "riddle", answers: riddle.a, displayAnswer: riddle.a[0], attempts: new Map(), startedAt: Date.now() });
     await safeSend(sock, chatId, { text: "*🌙ما هي الاجابة🌙*\n*🌙" + riddle.q + "🌙*" }, msg);
@@ -3130,12 +1909,8 @@ async function handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe = 
   return false;
 }
 
-// =====================================================
-// =               معالج الرسائل الرئيسي                 =
-// =====================================================
 async function handleIncomingMessage(sock, msg) {
   if (!msg || !msg.message || !msg.key?.id) return;
-
   const msgId = msg.key.id;
   if (processedIds.has(msgId)) return;
   processedIds.add(msgId);
@@ -3146,168 +1921,116 @@ async function handleIncomingMessage(sock, msg) {
 
   const senderJid = getPrimarySenderJid(msg) || sock.user?.id || '';
   const text = getMessageText(msg);
-  const unwrappedMsg = unwrapMessage(msg?.message);
-  const isImageMsg = Boolean(unwrappedMsg?.imageMessage);
-
   if (!text) {
-    if (isImageMsg && !isChatMuted(chatId)) {
-      await handlePendingShopReply(sock, chatId, msg, senderJid, '');
-    }
+    if (unwrapMessage(msg?.message)?.imageMessage && !isChatMuted(chatId)) await handlePendingShopReply(sock, chatId, msg, senderJid, '');
     return;
   }
-
-  if (text.startsWith("__DELETE__::")) {
-    const deletedTargetId = text.slice("__DELETE__::".length).trim();
-    recordDeletedMessage(chatId, deletedTargetId);
-    return;
-  }
-
+  if (text.startsWith("__DELETE__::")) { recordDeletedMessage(chatId, text.slice("__DELETE__::".length).trim()); return; }
   recordIncomingMessageForDeleteLog(chatId, msg, text);
-
   if (isBotOwnReply(msg, text)) return;
 
   const auth = getAuthState(sock, msg);
   const isFromMe = auth.isFromMe;
-  const isStrictAdmin = await isStrictThreeAdmin(sock, chatId, msg);
+  const isStrictAdmin = isStrictThreeAdmin(msg, sock);
   const currentMode = getStrictConfiguredMode(chatId);
   const isGuild = currentMode === 'guild';
 
   if (isAntiLinkEnabled(chatId) && !isStrictAdmin && containsLinkInText(text)) {
-    try {
-      await sock.sendMessage(chatId, {
-        delete: {
-          remoteJid: msg.key.remoteJid || chatId,
-          fromMe: Boolean(msg.key.fromMe),
-          id: msg.key.id,
-          ...(msg.key.participant ? { participant: msg.key.participant } : {})
-        }
-      });
-    } catch (_) {}
+    try { await sock.sendMessage(chatId, { delete: { remoteJid: msg.key.remoteJid || chatId, fromMe: Boolean(msg.key.fromMe), id: msg.key.id, ...(msg.key.participant ? { participant: msg.key.participant } : {}) } }); } catch (_) {}
     return;
   }
 
-  if (text === '.تشغيل') {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    setChatMuted(chatId, false);
-    await reactWithEmoji(sock, chatId, msg, '▶️');
-    return void await safeSend(sock, chatId, { text: '*🌙تم تشغيل البوت🌙*' }, msg);
-  }
-
-  if (text === '.ايقاف') {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    setChatMuted(chatId, true);
-    await reactWithEmoji(sock, chatId, msg, '⏸');
-    return void await safeSend(sock, chatId, { text: '*🌙تم ايقاف البوت🌙*' }, msg);
-  }
-
+  if (text === '.تشغيل') { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); setChatMuted(chatId, false); await reactWithEmoji(sock, chatId, msg, '▶️'); return void await safeSend(sock, chatId, { text: '*🌙تم تشغيل البوت🌙*' }, msg); }
+  if (text === '.ايقاف') { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); setChatMuted(chatId, true); await reactWithEmoji(sock, chatId, msg, '⏸'); return void await safeSend(sock, chatId, { text: '*🌙تم ايقاف البوت🌙*' }, msg); }
   if (isChatMuted(chatId)) return;
 
-  if (await handleFounderSecretCommands(sock, chatId, msg, text)) {
+  // =====================================================
+  // =               أوامر نظام فعالية القلوب            =
+  // =====================================================
+  if (text === '.فعالية القلوب') {
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    await reactWithEmoji(sock, chatId, msg, '💛');
+    const ev = { hostName: getHostDisplayName(senderJid), hostJid: senderJid, slots: createEmptyHeartSlots(), started: false, finished: false };
+    heartEvents.set(chatId, ev); activeGames.delete(chatId); activeMinigameRounds.delete(chatId);
+    return void await safeSend(sock, chatId, { text: buildHeartEventBoardText(ev) }, msg);
+  }
+
+  if (text === '.مشاركة' || text.startsWith('.مشاركة ')) {
+    await reactWithEmoji(sock, chatId, msg, '🎟');
+    const ev = heartEvents.get(chatId);
+    if (!ev || ev.finished) return void await safeSend(sock, chatId, { text: '*🌙لا توجد فعالية قلوب مفتوحة حالياً🌙*' }, msg);
+    const chosenTitle = text.slice('.مشاركة'.length).trim() || getUserProfile(senderJid)?.title || (normalizeId(senderJid) || 'مشارك');
+    const existing = ev.slots.find((s) => s.jid && getUserKey(s.jid) === getUserKey(senderJid));
+    if (existing) existing.title = chosenTitle;
+    else {
+      const emptySlot = ev.slots.find((s) => !s.jid);
+      if (!emptySlot) { await reactWithEmoji(sock, chatId, msg, '❌'); return void await safeSend(sock, chatId, { text: '*🌙اكتمل عدد المشاركين (20/20)🌙*' }, msg); }
+      emptySlot.jid = senderJid; emptySlot.title = chosenTitle; emptySlot.hearts = 3; emptySlot.eliminated = false;
+    }
+    return void await safeSend(sock, chatId, { text: buildHeartEventBoardText(ev) }, msg);
+  }
+
+  if (text.startsWith('.خصم قلب ') || text.startsWith('.خصم لقب ')) {
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    const ev = heartEvents.get(chatId);
+    const qNorm = normalizeGameText(text.replace(/^\.(?:خصم قلب|خصم لقب)\s+/i, '').trim());
+    const targetSlot = ev ? (ev.slots.find((s) => s.jid && normalizeGameText(s.title) === qNorm) || ev.slots.find((s) => s.jid && normalizeGameText(s.title).includes(qNorm))) : null;
+    if (!targetSlot) { await reactWithEmoji(sock, chatId, msg, '❌'); return void await safeSend(sock, chatId, { text: '*🌙هذا اللقب غير مشارك او غير موجود🌙*\n*🌙جرب مره اخرى بلقب اخر🌙*' }, msg); }
+    await reactWithEmoji(sock, chatId, msg, '💔');
+    targetSlot.hearts = Math.max(0, (Number(targetSlot.hearts) || 0) - 1);
+    if (targetSlot.hearts === 0) targetSlot.eliminated = true;
+    await safeSend(sock, chatId, { text: buildHeartEventBoardText(ev) }, msg);
+    if (ev.started && !ev.finished) {
+      const ended = await finishHeartEventIfNeeded(sock, chatId, msg);
+      if (!ended) await startRandomHeartEventRound(sock, chatId, msg);
+    }
     return;
   }
 
-  if (await handleActiveSecretSessionReply(sock, chatId, msg, text)) {
+  if (text === '.بدء الفعالية') {
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    const ev = heartEvents.get(chatId);
+    if (!ev || getAliveHeartParticipants(ev).length < 2) { await reactWithEmoji(sock, chatId, msg, '❌'); return void await safeSend(sock, chatId, { text: '*🌙يجب وجود مشاركين على الأقل لبدء الفعالية🌙*' }, msg); }
+    await reactWithEmoji(sock, chatId, msg, '🔥');
+    ev.started = true; ev.finished = false;
+    await startRandomHeartEventRound(sock, chatId, msg);
     return;
   }
 
-  if (await handlePendingShopReply(sock, chatId, msg, senderJid, text)) {
-    return;
-  }
-
-  if (await handleLunarShopCommands(sock, chatId, msg, senderJid, text)) {
-    return;
-  }
+  if (await handleFounderSecretCommands(sock, chatId, msg, text)) return;
+  if (await handleActiveSecretSessionReply(sock, chatId, msg, text)) return;
+  if (await handlePendingShopReply(sock, chatId, msg, senderJid, text)) return;
+  if (await handleLunarShopCommands(sock, chatId, msg, senderJid, text)) return;
 
   if (text === ".مود النقابة" || text === ".مود الاساسي" || text === ".مود الأساسي" || text === ".مود") {
-    if (!isStrictAdmin) {
-      return void await denySupervisorOnly(sock, chatId, msg);
-    }
-    if (text === ".مود النقابة") {
-      applyAuthorizedMode('guild', chatId);
-      await reactWithEmoji(sock, chatId, msg, '🌙');
-      return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود النقابة🌙*" }, msg);
-    }
-    if (text === ".مود الاساسي" || text === ".مود الأساسي") {
-      applyAuthorizedMode('basic', chatId);
-      await reactWithEmoji(sock, chatId, msg, '🌚');
-      return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود الاساسي🌙*" }, msg);
-    }
-    await reactWithEmoji(sock, chatId, msg, '🌙');
-    return void await safeSend(sock, chatId, {
-      text: '*🌙اكتب .مود اسم مثلا: .مود النقابة🌙*\n*🌙المودات: النقابة/الاساسي🌙*'
-    }, msg);
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (text === ".مود النقابة") { applyAuthorizedMode('guild', chatId); return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود النقابة🌙*" }, msg); }
+    if (text === ".مود الاساسي" || text === ".مود الأساسي") { applyAuthorizedMode('basic', chatId); return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود الاساسي🌙*" }, msg); }
+    return void await safeSend(sock, chatId, { text: '*🌙اكتب .مود اسم مثلا: .مود النقابة🌙*' }, msg);
   }
 
-  if (text) console.log("[MSG]", { fromMe: isFromMe, chatId, mode: currentMode, isStrictAdmin, text });
-
   if (text === ".تست") {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     await reactWithEmoji(sock, chatId, msg, '🌙');
     await safeSend(sock, chatId, { text: '_*🌙Lunar Connected🌙*_' }, msg);
     const picked = pickWeightedTstVideoBuffer(chatId);
-    if (picked?.buf) {
-      await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
-      return;
-    }
-    return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات مناسبة في TstCMDLB🌙*' }, msg);
-  }
-
-  if (text && await handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe)) {
+    if (picked?.buf) await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
     return;
   }
 
-  if (!text.startsWith(".") && await checkAndHandleGameWinner(sock, chatId, msg, senderJid, text, isFromMe)) {
-    return;
-  }
+  if (await handleLunarExtraGameCommands(sock, chatId, msg, text, isFromMe)) return;
+  if (!text.startsWith(".") && await checkAndHandleGameWinner(sock, chatId, msg, senderJid, text, isFromMe)) return;
   if (senderJid) recordDailyStreakMessage(senderJid);
 
-  if (text === '.قفل') {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    await reactWithEmoji(sock, chatId, msg, '🔒');
-    await setGroupAnnouncementMode(sock, chatId, true);
-    return void await safeSend(sock, chatId, { text: '*🌙تم قفل الشات للاعضاء🌙*' }, msg);
-  }
-
-  if (text === '.فتح') {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    await reactWithEmoji(sock, chatId, msg, '🔓');
-    await setGroupAnnouncementMode(sock, chatId, false);
-    return void await safeSend(sock, chatId, { text: '*🌙تم فتح الشات للكل🌙*' }, msg);
-  }
-
-  const quotedId = getQuotedStanzaId(msg);
-  if (quotedId && (text === '1' || text === '2')) {
-    const songEntry = pendingSongRequests.get(quotedId);
-    if (songEntry && songEntry.chatId === chatId) {
-      await safeSend(sock, chatId, { text: text === '1' ? '*🌙جاري التحميل صوت فويس🌙*' : '*🌙جاري التحميل فيديو🌙*' }, msg);
-      try {
-        const downloaded = await downloadSongMedia(songEntry.info, text);
-        if (downloaded.type === 'audio') {
-          await safeSend(sock, chatId, { audio: fs.readFileSync(downloaded.filePath), mimetype: 'audio/mp4', ptt: false }, msg);
-        } else {
-          await safeSend(sock, chatId, { video: fs.readFileSync(downloaded.filePath), mimetype: 'video/mp4', caption: `*🌙${songEntry.info.title}🌙*` }, msg);
-        }
-        try { fs.unlinkSync(downloaded.filePath); } catch (_) {}
-      } catch (err) {
-        const errMsg = String(err?.message || err || '');
-        console.log('SONG DOWNLOAD ERROR:', errMsg);
-        if (errMsg.includes('ENOENT') || errMsg.includes('not found') || errMsg.includes('spawn')) {
-          await safeSend(sock, chatId, { text: '*🌙يلزم تثبيت yt-dlp و ffmpeg في Termux لتحميل الصوت والفيديو🌙*' }, msg);
-        } else {
-          await safeSend(sock, chatId, { text: '*🌙تعذر تحميل الاغنية حاليا🌙*' }, msg);
-        }
-      }
-      return;
-    }
-  }
+  if (text === '.قفل') { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); await setGroupAnnouncementMode(sock, chatId, true); return void await safeSend(sock, chatId, { text: '*🌙تم قفل الشات للاعضاء🌙*' }, msg); }
+  if (text === '.فتح') { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); await setGroupAnnouncementMode(sock, chatId, false); return void await safeSend(sock, chatId, { text: '*🌙تم فتح الشات للكل🌙*' }, msg); }
 
   if (activeGames.has(chatId)) {
     const game = activeGames.get(chatId);
     if (canPlayGamesInChat(chatId, msg, isFromMe, sock) && (!game.onlyAdmin || isStrictAdmin)) {
       if (hasExhaustedAttempts(game, senderJid)) return;
       if (text === game.answer || normalizeGameText(text) === normalizeGameText(game.answer)) {
-        await reactWithEmoji(sock, chatId, msg, '✅');
-        activeGames.delete(chatId);
+        await reactWithEmoji(sock, chatId, msg, '✅'); activeGames.delete(chatId);
         if (shouldCountWinForSender(chatId, msg, isFromMe, sock)) {
           awardLunarCoinsToWinner(senderJid, 5);
           return void await safeSend(sock, chatId, { text: buildGameWinMessage(senderJid, game.answer, game.label || 'لعبة'), mentions: [senderJid] }, msg);
@@ -3316,159 +2039,61 @@ async function handleIncomingMessage(sock, msg) {
       }
       await reactWithEmoji(sock, chatId, msg, '❌');
       const { left, exhausted } = recordWrongGameAttempt(game, senderJid);
-      if (exhausted) {
-        return void await safeSend(sock, chatId, { text: '*🌙لقد خسرت وانتهت فرصك🌙*' }, msg);
-      }
-      return void await safeSend(sock, chatId, { text: `*🌙فاضل لك ${left} فرصة🌙*` }, msg);
+      return void await safeSend(sock, chatId, { text: exhausted ? '*🌙لقد خسرت وانتهت فرصك🌙*' : `*🌙فاضل لك ${left} فرصة🌙*` }, msg);
     }
   }
 
   if (!text.startsWith(".") && text !== "1" && text !== "2" && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
-    if (!isStrictAdmin) {
-      closeSwitchSession(chatId, senderJid);
-      return void await denySupervisorOnly(sock, chatId, msg);
-    }
-    const cleanPrompt = text.replace(/@[^\s]+/g, "").trim() || text.trim();
-    const aiReply = await generateLunarAiReply(cleanPrompt, senderJid, chatId);
+    if (!isStrictAdmin) { closeSwitchSession(chatId, senderJid); return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); }
+    const aiReply = await generateLunarAiReply(text.replace(/@[^\s]+/g, "").trim() || text.trim(), senderJid, chatId);
     return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
   }
 
-  if (text === ".صور" || text.startsWith(".صور ")) {
-    const imgQuery = text.slice(4).trim();
-    return void await handleLunarImagesCommand(sock, chatId, msg, imgQuery);
-  }
+  if (text === ".صور" || text.startsWith(".صور ")) return void await handleLunarImagesCommand(sock, chatId, msg, text.slice(4).trim());
 
   if (text === ".اوامر" || text === ".أوامر") {
     await reactWithEmoji(sock, chatId, msg, '📜');
     const imgBuf = getStrictMoonBuffer();
-    if (imgBuf) {
-      return void await safeSend(sock, chatId, { image: imgBuf, caption: NEW_LUNAR_MENU }, msg);
-    }
-    return void await safeSend(sock, chatId, { text: NEW_LUNAR_MENU }, msg);
-  }
-
-  if (text === '.اغنية' || text.startsWith('.اغنية')) {
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '🎧');
-    const query = text.slice('.اغنية').trim();
-    if (!query) {
-      if (isGuild) await reactWithEmoji(sock, chatId, msg, '❌');
-      return void await safeSend(sock, chatId, { text: NEW_LUNAR_MENU }, msg);
-    }
-    await safeSend(sock, chatId, { text: '*🌙جاري البحث عن الاغنية🌙*' }, msg);
-    try {
-      const info = await fetchSongDetails(query);
-      const captionText = [
-        `*🌙اسم الاغنية: ${info.title}🌙*`,
-        `*🌙اسم المغني: ${info.singer}🌙*`,
-        `*🌙عدد مشاهدات: ${info.views}🌙*`,
-        `*🌙تاريخ: ${info.uploadDate}🌙*`,
-        `*🌙لغة: ${info.language}🌙*`,
-        '*🌙1 (MP3)🌙*',
-        '*🌙2 (MP4)🌙*'
-      ].join('\n');
-      const thumbBuf = await downloadImageBuffer(info.thumbnail);
-      const sentCard = thumbBuf
-        ? await safeSend(sock, chatId, { image: thumbBuf, caption: captionText }, msg)
-        : await safeSend(sock, chatId, { text: captionText }, msg);
-      if (sentCard?.key?.id) {
-        pendingSongRequests.set(sentCard.key.id, { chatId, info, createdAt: Date.now() });
-        if (pendingSongRequests.size > 200) pendingSongRequests.delete(pendingSongRequests.keys().next().value);
-      }
-      if (isGuild) await reactWithEmoji(sock, chatId, msg, '✅');
-    } catch (err) {
-      console.log('SONG SEARCH ERROR:', err?.message || err);
-      if (isGuild) await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على الاغنية🌙*' }, msg);
-    }
-    return;
+    return imgBuf ? void await safeSend(sock, chatId, { image: imgBuf, caption: NEW_LUNAR_MENU }, msg) : void await safeSend(sock, chatId, { text: NEW_LUNAR_MENU }, msg);
   }
 
   if (text === ".سويتش" || text.startsWith(".سويتش ")) {
-    if (!isStrictAdmin) {
-      return void await denySupervisorOnly(sock, chatId, msg);
-    }
-
-    const currentlyAi = Boolean(getActiveSwitchSession(chatId, senderJid)?.active);
-
-    if (currentlyAi) {
-      closeSwitchSession(chatId, senderJid);
-      await reactWithEmoji(sock, chatId, msg, '⏸');
-      return void await safeSend(sock, chatId, { text: "*🌙تم الرجوع لمود البوت🌙*" }, msg);
-    }
-
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (getActiveSwitchSession(chatId, senderJid)?.active) { closeSwitchSession(chatId, senderJid); return void await safeSend(sock, chatId, { text: "*🌙تم الرجوع لمود البوت🌙*" }, msg); }
     openSwitchSession(chatId, senderJid);
-    await reactWithEmoji(sock, chatId, msg, '▶️');
     return void await safeSend(sock, chatId, { text: "_*🌙تم التبديل لمود Lunar-AI🌙*_" }, msg);
   }
 
   if (text === '.منشن' || text.startsWith('.منشن ')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '📋');
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     if (!chatId.endsWith('@g.us')) return;
-    try {
-      const customText = text.slice('.منشن'.length).trim();
-      const meta = await getCachedGroupMetadata(sock, chatId);
-      const memberJids = [];
-      const mentionTags = [];
-      for (const p of meta?.participants || []) {
-        if (!p.id) continue;
-        memberJids.push(p.id);
-        mentionTags.push(`@${normalizeId(p.id) || p.id.split('@')[0]}`);
-      }
-      if (memberJids.length > 0) {
-        const header = customText || 'ميتين';
-        await safeSend(sock, chatId, { text: `${header}:\n${mentionTags.join(' ')}`, mentions: memberJids }, msg);
-      }
-    } catch (err) { console.log('MENTION ALL ERROR:', err?.message || err); }
+    const meta = await getCachedGroupMetadata(sock, chatId);
+    const memberJids = (meta?.participants || []).map((p) => p.id).filter(Boolean);
+    const mentionTags = memberJids.map((id) => `@${normalizeId(id) || id.split('@')[0]}`);
+    if (memberJids.length) await safeSend(sock, chatId, { text: `${text.slice('.منشن'.length).trim() || 'ميتين'}:\n${mentionTags.join(' ')}`, mentions: memberJids }, msg);
     return;
   }
 
-  if (text === '.شرح تفكيك') return void await safeSend(sock, chatId, { text: '*🌙يرسل اسم شخصية انمي واول واحد يفككها حرف حرف الفائز🌙*' }, msg);
-  if (text === '.شرح تركيب') return void await safeSend(sock, chatId, { text: '*🌙يرسل اسم شخصية انمي مفككة واول واحد يكربها لكلمة واحدة الفائز🌙*' }, msg);
-  if (text === '.شرح اعلام') return void await safeSend(sock, chatId, { text: '*🌙يرسل علم عشوائي واول واحد يرسل اسمه صح يفوز🌙*' }, msg);
-
   if (text === '.القاب') {
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '📖');
     if (!chatId.endsWith('@g.us')) return;
-    try {
-      const meta = await getCachedGroupMetadata(sock, chatId);
-      const memberJids = [];
-      const memberLines = [];
-      for (const p of meta?.participants || []) {
-        if (!p.id) continue;
-        const tag = normalizeId(p.id) || p.id.split('@')[0];
-        const profile = getUserProfile(p.id);
-        memberJids.push(p.id);
-        memberLines.push(`*🌙@${tag} = ${profile.title || 'بدون لقب'}🌙*`);
-      }
-      await safeSend(sock, chatId, { text: ['*🌙القاب اعضاء المملكة🌙*', ...memberLines, '*🌙القاب اعضاء المملكة🌙*'].join('\n'), mentions: memberJids }, msg);
-    } catch (err) { console.log('TITLES ERROR:', err?.message || err); }
+    const meta = await getCachedGroupMetadata(sock, chatId);
+    const memberJids = []; const memberLines = [];
+    for (const p of meta?.participants || []) {
+      if (!p.id) continue;
+      memberJids.push(p.id);
+      memberLines.push(`*🌙@${normalizeId(p.id)} = ${getUserProfile(p.id).title || 'بدون لقب'}🌙*`);
+    }
+    await safeSend(sock, chatId, { text: ['*🌙القاب اعضاء المملكة🌙*', ...memberLines, '*🌙القاب اعضاء المملكة🌙*'].join('\n'), mentions: memberJids }, msg);
     return;
   }
 
   if (text === '.بروفايل' || text.startsWith('.بروفايل ')) {
     const mentioned = getMentionedJids(msg);
-    if (mentioned.length > 0) {
-      if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-      if (isGuild) await reactWithEmoji(sock, chatId, msg, '📃');
-      const targetJid = mentioned[0];
-      const profile = getUserProfile(targetJid);
-      const profileText = buildProfileText(targetJid, profile);
-      if (profile.avatarPath && fs.existsSync(profile.avatarPath)) {
-        await safeSend(sock, chatId, { image: fs.readFileSync(profile.avatarPath), caption: profileText, mentions: [targetJid] }, msg);
-      } else {
-        await safeSend(sock, chatId, { text: profileText, mentions: [targetJid] }, msg);
-      }
-      return;
-    }
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '📃');
-    const profile = getUserProfile(senderJid);
-    const profileText = buildProfileText(senderJid, profile);
-    if (profile.avatarPath && fs.existsSync(profile.avatarPath)) {
-      await safeSend(sock, chatId, { image: fs.readFileSync(profile.avatarPath), caption: profileText, mentions: [senderJid] }, msg);
-    } else {
-      await safeSend(sock, chatId, { text: profileText, mentions: [senderJid] }, msg);
-    }
+    const targetJid = mentioned.length > 0 ? mentioned[0] : senderJid;
+    const profile = getUserProfile(targetJid);
+    const profileText = buildProfileText(targetJid, profile);
+    if (profile.avatarPath && fs.existsSync(profile.avatarPath)) await safeSend(sock, chatId, { image: fs.readFileSync(profile.avatarPath), caption: profileText, mentions: [targetJid] }, msg);
+    else await safeSend(sock, chatId, { text: profileText, mentions: [targetJid] }, msg);
     return;
   }
 
@@ -3479,16 +2104,11 @@ async function handleIncomingMessage(sock, msg) {
     const senderProfile = getUserProfile(senderJid);
     const senderInfinite = isUserInfiniteMoney(senderProfile);
     const targetJid = mentioned[0];
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
     const targetProfile = getUserProfile(targetJid);
     if (isInfinitySymbol(rawAmount)) {
       if (!senderInfinite) return void await safeSend(sock, chatId, { text: '*🌙ليس معك رصيد كافي🌙*' }, msg);
       targetProfile.infiniteMoney = true; targetProfile.money = '∞'; savePersistentData();
-      if (isGuild) {
-        await reactWithEmoji(sock, chatId, msg, '💸');
-        await reactWithEmoji(sock, chatId, msg, '💵');
-      }
-      return void await safeSend(sock, chatId, { text: `*🌙تم منح ∞ ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+      return void await safeSend(sock, chatId, { text: `*🌙تم منح ∞ ل @${normalizeId(targetJid)}🌙*`, mentions: [targetJid] }, msg);
     }
     const amount = parsePositiveBigInt(rawAmount);
     if (!amount) return void await safeSend(sock, chatId, { text: '*🌙يرجى كتابة رقم صحيح🌙*' }, msg);
@@ -3497,398 +2117,106 @@ async function handleIncomingMessage(sock, msg) {
     if (!senderInfinite) senderProfile.money = (senderBal - amount).toString();
     if (!isUserInfiniteMoney(targetProfile)) targetProfile.money = (toBigIntSafe(targetProfile.money) + amount).toString();
     savePersistentData();
-    if (isGuild) {
-      await reactWithEmoji(sock, chatId, msg, '💸');
-      await reactWithEmoji(sock, chatId, msg, '💵');
-    }
-    return void await safeSend(sock, chatId, { text: `*🌙تم منح ${amount.toString()} ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    return void await safeSend(sock, chatId, { text: `*🌙تم منح ${amount.toString()} ل @${normalizeId(targetJid)}🌙*`, mentions: [targetJid] }, msg);
   }
 
   if (text === '.صورة بوت') {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    await reactWithEmoji(sock, chatId, msg, '🌙');
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     const quotedImg = getQuotedImageMessage(msg);
-    if (!quotedImg) {
-      return void await safeSend(sock, chatId, { text: '*🌙اعمل ريبلاي على صورة واكتب .صورة بوت🌙*' }, msg);
-    }
-    try {
-      const stream = await downloadContentFromMessage(quotedImg, 'image');
-      const chunks = [];
-      for await (const chunk of stream) chunks.push(chunk);
-      const imgBuf = Buffer.concat(chunks);
-      if (!imgBuf.length || !saveBotMoonImageBuffer(imgBuf)) {
-        return void await safeSend(sock, chatId, { text: '*🌙تعذر حفظ الصورة للبوت حالياً🌙*' }, msg);
-      }
-      return void await safeSend(sock, chatId, { text: '*🌙تم حفظ الصورة للبوت🌙*' }, msg);
-    } catch (err) {
-      console.log('SAVE BOT MOON IMAGE ERROR:', err?.message || err);
-      return void await safeSend(sock, chatId, { text: '*🌙تعذر حفظ الصورة للبوت حالياً🌙*' }, msg);
-    }
-  }
-
-  if (text === '.صورة' || text.startsWith('.صورة ')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '📷');
-
-    const rawArg = extractCommandArgsWithoutMentions(text, '.صورة');
-    const mentioned = getMentionedJids(msg);
-    const quotedImg = getQuotedImageMessage(msg);
-
-    let targetJid = null;
-    let matchedTitle = null;
-
-    if (mentioned.length > 0) {
-      targetJid = mentioned[0];
-    } else if (rawArg) {
-      const foundByTitle = findUserByTitle(rawArg);
-      if (foundByTitle) {
-        targetJid = foundByTitle.jid;
-        matchedTitle = foundByTitle.profile.title;
-      } else {
-        const digits = normalizeDigits(rawArg);
-        if (digits.length >= 6) {
-          targetJid = `${digits}@s.whatsapp.net`;
-        }
-      }
-    }
-
-    if (quotedImg) {
-      const saveJid = targetJid || senderJid;
-      const saveTag = normalizeId(saveJid) || saveJid.split('@')[0];
-      const saveProfile = getUserProfile(saveJid);
-      try {
-        const stream = await downloadContentFromMessage(quotedImg, 'image');
-        const chunks = [];
-        for await (const chunk of stream) chunks.push(chunk);
-        const filePath = path.join(AVATARS_DIR, `${normalizeId(saveJid) || 'user'}.jpg`);
-        fs.writeFileSync(filePath, Buffer.concat(chunks));
-        saveProfile.avatarPath = filePath;
-        savePersistentData();
-        if (isGuild) await reactWithEmoji(sock, chatId, msg, '🖼');
-        const extraTitle = matchedTitle ? ` (${matchedTitle})` : '';
-        return void await safeSend(sock, chatId, { text: `*🌙تم حفظ الصورة ل @${saveTag}${extraTitle}🌙*`, mentions: [saveJid] }, msg);
-      } catch (err) {
-        console.log('SAVE AVATAR ERROR:', err?.message || err);
-        return void await safeSend(sock, chatId, { text: '*🌙تعذر حفظ الصورة حالياً🌙*' }, msg);
-      }
-    }
-
-    if (rawArg && !targetJid) {
-      return void await safeSend(sock, chatId, { text: `*🌙لم يتم العثور على شخص باللقب (${rawArg})🌙*` }, msg);
-    }
-
-    const viewJid = targetJid || senderJid;
-    const viewTag = normalizeId(viewJid) || viewJid.split('@')[0];
-    const viewProfile = getUserProfile(viewJid);
-    const captionLine = matchedTitle
-      ? `*🌙صورة اللقب: ${matchedTitle} (@${viewTag})🌙*`
-      : `*🌙صورة: @${viewTag}🌙*`;
-
-    if (viewProfile.avatarPath && fs.existsSync(viewProfile.avatarPath)) {
-      if (isGuild) await reactWithEmoji(sock, chatId, msg, '🖼');
-      return void await safeSend(sock, chatId, {
-        image: fs.readFileSync(viewProfile.avatarPath),
-        caption: captionLine,
-        mentions: [viewJid]
-      }, msg);
-    }
-
-    try {
-      const ppUrl = await sock.profilePictureUrl(viewJid, 'image');
-      if (ppUrl) {
-        const ppBuf = await downloadImageBuffer(ppUrl);
-        if (ppBuf) {
-          if (isGuild) await reactWithEmoji(sock, chatId, msg, '🖼');
-          return void await safeSend(sock, chatId, {
-            image: ppBuf,
-            caption: captionLine,
-            mentions: [viewJid]
-          }, msg);
-        }
-      }
-    } catch (_) {}
-
-    const moonBuf = getStrictMoonBuffer();
-    if (moonBuf) {
-      return void await safeSend(sock, chatId, {
-        image: moonBuf,
-        caption: `${captionLine}\n*🌙لا توجد صورة محفوظة لهذا الشخص بعد🌙*`,
-        mentions: [viewJid]
-      }, msg);
-    }
-
-    return void await safeSend(sock, chatId, {
-      text: `${captionLine}\n*🌙لا توجد صورة محفوظة لهذا الشخص بعد🌙*`,
-      mentions: [viewJid]
-    }, msg);
+    if (!quotedImg) return void await safeSend(sock, chatId, { text: '*🌙اعمل ريبلاي على صورة واكتب .صورة بوت🌙*' }, msg);
+    const stream = await downloadContentFromMessage(quotedImg, 'image');
+    const chunks = []; for await (const chunk of stream) chunks.push(chunk);
+    saveBotMoonImageBuffer(Buffer.concat(chunks));
+    return void await safeSend(sock, chatId, { text: '*🌙تم حفظ الصورة للبوت🌙*' }, msg);
   }
 
   if (text.startsWith('.لقب')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '📝');
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     const titleVal = extractCommandArgsWithoutMentions(text, '.لقب');
     if (!titleVal) return void await safeSend(sock, chatId, { text: '*يرجى كتابة اللقب المطلوب*' }, msg);
-    const mentioned = getMentionedJids(msg);
-    const targetJid = mentioned.length > 0 ? mentioned[0] : senderJid;
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-    getUserProfile(targetJid).title = titleVal;
-    savePersistentData();
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '✅');
-    return void await safeSend(sock, chatId, { text: `*🌙تم حفظ اللقب ${titleVal} ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    const targetJid = getMentionedJids(msg)[0] || senderJid;
+    getUserProfile(targetJid).title = titleVal; savePersistentData();
+    return void await safeSend(sock, chatId, { text: `*🌙تم حفظ اللقب ${titleVal} ل @${normalizeId(targetJid)}🌙*`, mentions: [targetJid] }, msg);
   }
 
   if (text.startsWith('.رتبة')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '✨');
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     const rankVal = extractCommandArgsWithoutMentions(text, '.رتبة');
     if (!rankVal) return void await safeSend(sock, chatId, { text: '*يرجى كتابة الرتبة المطلوبة*' }, msg);
-    const mentioned = getMentionedJids(msg);
-    if (mentioned.length > 0) {
-      const targetJid = mentioned[0];
-      const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-      getUserProfile(targetJid).rank = rankVal;
-      savePersistentData();
-      return void await safeSend(sock, chatId, { text: `*🌙تم حفظ الرتبة ${rankVal} ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-    }
-    getUserProfile(senderJid).rank = rankVal;
-    savePersistentData();
-    return void await safeSend(sock, chatId, { text: `*🌙تم حفظ الرتبة ${rankVal}🌙*` }, msg);
+    const targetJid = getMentionedJids(msg)[0] || senderJid;
+    getUserProfile(targetJid).rank = rankVal; savePersistentData();
+    return void await safeSend(sock, chatId, { text: `*🌙تم حفظ الرتبة ${rankVal} ل @${normalizeId(targetJid)}🌙*`, mentions: [targetJid] }, msg);
   }
 
   if (text.startsWith('.فلوس')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '💵');
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     const mentioned = getMentionedJids(msg);
     const rawVal = extractCommandArgsWithoutMentions(text, '.فلوس');
-
-    if (!mentioned.length) {
-      const adminProfile = getUserProfile(senderJid);
-      if (isInfinitySymbol(rawVal)) {
-        adminProfile.infiniteMoney = true; adminProfile.money = '∞'; savePersistentData();
-        return void await safeSend(sock, chatId, { text: '*🌙تم حفظ ∞ للأدمن🌙*' }, msg);
-      }
-      const amount = parsePositiveBigInt(rawVal);
-      if (!amount) return void await safeSend(sock, chatId, { text: '*🌙يرجى كتابة رقم صحيح🌙*' }, msg);
-      adminProfile.infiniteMoney = false;
-      adminProfile.money = (toBigIntSafe(adminProfile.money) + amount).toString();
-      savePersistentData();
-      return void await safeSend(sock, chatId, { text: `*🌙تم حفظ ${amount.toString()} للأدمن🌙*` }, msg);
-    }
-
-    const targetJid = mentioned[0];
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
+    const targetJid = mentioned[0] || senderJid;
     const targetProfile = getUserProfile(targetJid);
-    if (isInfinitySymbol(rawVal)) {
-      targetProfile.infiniteMoney = true; targetProfile.money = '∞'; savePersistentData();
-      return void await safeSend(sock, chatId, { text: `*🌙تم اعطاء ∞ ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-    }
+    if (isInfinitySymbol(rawVal)) { targetProfile.infiniteMoney = true; targetProfile.money = '∞'; savePersistentData(); return void await safeSend(sock, chatId, { text: '*🌙تم حفظ ∞🌙*' }, msg); }
     const amount = parsePositiveBigInt(rawVal);
     if (!amount) return void await safeSend(sock, chatId, { text: '*🌙يرجى كتابة رقم صحيح🌙*' }, msg);
     if (!isUserInfiniteMoney(targetProfile)) targetProfile.money = (toBigIntSafe(targetProfile.money) + amount).toString();
     savePersistentData();
-    return void await safeSend(sock, chatId, { text: `*🌙تم اعطاء ${amount.toString()} ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+    return void await safeSend(sock, chatId, { text: `*🌙تم حفظ ${amount.toString()}🌙*` }, msg);
   }
 
   if (text.startsWith('.خصم') && !text.startsWith('.خصم انذار')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '💸');
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     const mentioned = getMentionedJids(msg);
-    const rawVal = extractCommandArgsWithoutMentions(text, '.خصم');
-    const amount = parsePositiveBigInt(rawVal);
+    const amount = parsePositiveBigInt(extractCommandArgsWithoutMentions(text, '.خصم'));
     if (!amount) return void await safeSend(sock, chatId, { text: '*🌙يرجى كتابة رقم صحيح🌙*' }, msg);
-
-    if (!mentioned.length) {
-      const adminProfile = getUserProfile(senderJid);
-      if (!isUserInfiniteMoney(adminProfile)) {
-        const currBal = toBigIntSafe(adminProfile.money);
-        adminProfile.money = (currBal > amount ? currBal - amount : 0n).toString();
-        savePersistentData();
-      }
-      return void await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount.toString()} من الأدمن🌙*` }, msg);
-    }
-
-    const targetJid = mentioned[0];
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-    const targetProfile = getUserProfile(targetJid);
+    const targetProfile = getUserProfile(mentioned[0] || senderJid);
     if (!isUserInfiniteMoney(targetProfile)) {
       const currBal = toBigIntSafe(targetProfile.money);
       targetProfile.money = (currBal > amount ? currBal - amount : 0n).toString();
       savePersistentData();
     }
-    return void await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount.toString()} من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-  }
-
-  if (text.startsWith('.انذار')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '⚠️');
-    const mentioned = getMentionedJids(msg);
-    const rawArg = extractCommandArgsWithoutMentions(text, '.انذار');
-    const targetJid = mentioned.length > 0 ? mentioned[0] : senderJid;
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-    const targetProfile = getUserProfile(targetJid);
-
-    if (targetProfile.shield) {
-      targetProfile.shield = false;
-      savePersistentData();
-      return void await safeSend(sock, chatId, { text: '*🌙تم حمايتك من الانذار🌙*', mentions: [targetJid] }, msg);
-    }
-
-    if (isInfinitySymbol(rawArg)) {
-      targetProfile.infiniteWarnings = true;
-      savePersistentData();
-      return void await safeSend(
-        sock,
-        chatId,
-        mentioned.length > 0
-          ? { text: `*🌙تم اعطاء ∞ انذار ل @${targetTag}🌙*`, mentions: [targetJid] }
-          : { text: '*🌙تم اعطاء ∞ انذار لك🌙*' },
-        msg
-      );
-    }
-
-    const count = Number(parsePositiveBigInt(rawArg) || 1n);
-    targetProfile.infiniteWarnings = false;
-    const now = Date.now();
-    for (let i = 0; i < count; i++) targetProfile.warnings.push(now);
-    savePersistentData();
-
-    return void await safeSend(
-      sock,
-      chatId,
-      mentioned.length > 0
-        ? { text: `*🌙تم اعطاء ${count} انذار ل @${targetTag}🌙*`, mentions: [targetJid] }
-        : { text: `*🌙تم اعطاء ${count} انذار لك🌙*` },
-      msg
-    );
-  }
-
-  if (text.startsWith('.خصم انذار')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '📛');
-    const mentioned = getMentionedJids(msg);
-    const rawArg = extractCommandArgsWithoutMentions(text, '.خصم انذار');
-    const targetJid = mentioned.length > 0 ? mentioned[0] : senderJid;
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-    const p = getUserProfile(targetJid);
-
-    if (isInfinitySymbol(rawArg)) {
-      p.infiniteWarnings = false;
-      p.warnings = [];
-      savePersistentData();
-      return void await safeSend(
-        sock,
-        chatId,
-        mentioned.length > 0
-          ? { text: `*🌙تم تصفير انذارات @${targetTag}🌙*`, mentions: [targetJid] }
-          : { text: '*🌙تم تصفير انذاراتك🌙*' },
-        msg
-      );
-    }
-
-    const count = Number(parsePositiveBigInt(rawArg) || 1n);
-    p.infiniteWarnings = false;
-    for (let i = 0; i < count && p.warnings.length > 0; i++) {
-      p.warnings.pop();
-    }
-    savePersistentData();
-
-    return void await safeSend(
-      sock,
-      chatId,
-      mentioned.length > 0
-        ? { text: `*🌙تم خصم ${count} انذار من @${targetTag}🌙*`, mentions: [targetJid] }
-        : { text: `*🌙تم خصم ${count} انذار منك🌙*` },
-      msg
-    );
+    return void await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount.toString()}🌙*` }, msg);
   }
 
   if (text.startsWith('.طرد')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     const argsText = text.slice('.طرد').trim();
-    if (argsText === 'الكل' || argsText === '@الكل' || argsText.startsWith('@الكل')) {
-      await kickAllExceptAdminsAndBot(sock, chatId);
-      if (isGuild) await reactWithEmoji(sock, chatId, msg, '🪦');
-      return void await safeSend(sock, chatId, { text: '*🌙تم طرد الكل🌙*' }, msg);
-    }
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '🪦');
+    if (argsText === 'الكل' || argsText === '@الكل') { await kickAllExceptAdminsAndBot(sock, chatId); return void await safeSend(sock, chatId, { text: '*🌙تم طرد الكل🌙*' }, msg); }
     const mentioned = getMentionedJids(msg);
     if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
-    const targetJid = mentioned[0];
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-    await safeSend(sock, chatId, { text: `*🌙تم طرد @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-    await kickGroupMember(sock, chatId, targetJid);
+    await safeSend(sock, chatId, { text: `*🌙تم طرد @${normalizeId(mentioned[0])}🌙*`, mentions: [mentioned[0]] }, msg);
+    await kickGroupMember(sock, chatId, mentioned[0]);
     return;
   }
 
   if (text === '.حظر' || text.startsWith('.حظر ')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     const mentioned = getMentionedJids(msg);
-    if (mentioned.length > 0) {
-      if (isGuild) await reactWithEmoji(sock, chatId, msg, '🔗');
-      const targetJid = mentioned[0];
-      const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-      setUserBannedFromGames(chatId, targetJid, true);
-      return void await safeSend(sock, chatId, { text: `*🌙تم حظر @${targetTag} من الالعاب🌙*`, mentions: [targetJid] }, msg);
-    }
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '⛓️');
-    setGamesBanned(chatId, true);
-    return void await safeSend(sock, chatId, { text: '*🌙تم حظر الالعاب🌙*' }, msg);
+    if (mentioned.length) { setUserBannedFromGames(chatId, mentioned[0], true); return void await safeSend(sock, chatId, { text: `*🌙تم حظر @${normalizeId(mentioned[0])} من الالعاب🌙*`, mentions: [mentioned[0]] }, msg); }
+    setGamesBanned(chatId, true); return void await safeSend(sock, chatId, { text: '*🌙تم حظر الالعاب🌙*' }, msg);
   }
 
   if (text === '.فك' || text.startsWith('.فك ')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '⛓️‍💥');
+    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     const mentioned = getMentionedJids(msg);
-    if (mentioned.length > 0) {
-      const targetJid = mentioned[0];
-      const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-      setUserBannedFromGames(chatId, targetJid, false);
-      return void await safeSend(sock, chatId, { text: `*🌙تم فك حظر الالعاب عن @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-    }
-    setGamesBanned(chatId, false);
-    return void await safeSend(sock, chatId, { text: '*🌙تم فتح الالعاب🌙*' }, msg);
+    if (mentioned.length) { setUserBannedFromGames(chatId, mentioned[0], false); return void await safeSend(sock, chatId, { text: `*🌙تم فك حظر الالعاب عن @${normalizeId(mentioned[0])}🌙*`, mentions: [mentioned[0]] }, msg); }
+    setGamesBanned(chatId, false); return void await safeSend(sock, chatId, { text: '*🌙تم فتح الالعاب🌙*' }, msg);
   }
 
-  if (text.startsWith('.اشراف')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '👑');
-    const mentioned = getMentionedJids(msg);
-    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
-    const targetJid = mentioned[0];
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-    await updateGroupAdminRole(sock, chatId, targetJid, 'promote');
-    return void await safeSend(sock, chatId, { text: `*🌙تم اشراف @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-  }
-
-  if (text.startsWith('.تنزيل')) {
-    if (!isStrictAdmin) return void await denySupervisorOnly(sock, chatId, msg);
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '🧢');
-    const mentioned = getMentionedJids(msg);
-    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
-    const targetJid = mentioned[0];
-    const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
-    await updateGroupAdminRole(sock, chatId, targetJid, 'demote');
-    return void await safeSend(sock, chatId, { text: `*🌙تم تنزيل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
-  }
+  if (text.startsWith('.اشراف')) { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); const m = getMentionedJids(msg); if (m[0]) await updateGroupAdminRole(sock, chatId, m[0], 'promote'); return void await safeSend(sock, chatId, { text: '*🌙تم الاشراف🌙*' }, msg); }
+  if (text.startsWith('.تنزيل')) { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); const m = getMentionedJids(msg); if (m[0]) await updateGroupAdminRole(sock, chatId, m[0], 'demote'); return void await safeSend(sock, chatId, { text: '*🌙تم التنزيل🌙*' }, msg); }
 
   if (text === '.تفكيك') {
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '✂️');
     if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
     const chosen = characters[Math.floor(Math.random() * characters.length)];
     activeGames.set(chatId, { type: 'tafkik', label: 'تفكيك', answer: formatSpaced(chosen), attempts: new Map(), onlyAdmin: false });
     return void await safeSend(sock, chatId, { text: `*🌙فكك الكلمة🌙*\n*🌙${chosen}🌙*` }, msg);
   }
-
   if (text === '.تركيب') {
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '📎');
     if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
     const chosen = characters[Math.floor(Math.random() * characters.length)];
     activeGames.set(chatId, { type: 'tarkib', label: 'تركيب', answer: chosen, attempts: new Map(), onlyAdmin: false });
     return void await safeSend(sock, chatId, { text: `*🌙ركب الكلمة🌙*\n*🌙${formatSpaced(chosen)}🌙*` }, msg);
   }
-
   if (text === '.اعلام') {
-    if (isGuild) await reactWithEmoji(sock, chatId, msg, '🏳');
     if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
     const chosenFlag = flagsList[Math.floor(Math.random() * flagsList.length)];
     activeGames.set(chatId, { type: 'flag', label: 'اعلام', answer: chosenFlag.name, attempts: new Map(), onlyAdmin: false });
@@ -3904,56 +2232,25 @@ async function startBot() {
     const { version } = await fetchLatestBaileysVersion();
     try { activeSock?.ws?.close(); } catch (_) {}
     const sock = makeWASocket({
-      version,
-      logger: P({ level: 'silent' }),
-      auth: state,
-      browser: Browsers.ubuntu('Chrome'),
-      keepAliveIntervalMs: 25000,
-      connectTimeoutMs: 60000
+      version, logger: P({ level: 'silent' }), auth: state,
+      browser: Browsers.ubuntu('Chrome'), keepAliveIntervalMs: 25000, connectTimeoutMs: 60000
     });
-
     activeSock = sock;
     sock.ev.on('creds.update', saveCreds);
-
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;
-      if (qr) {
-        console.log('\n=== SCAN QR CODE ===\n');
-        qrcode.generate(qr, { small: true });
-      }
+      if (qr) { console.log('\n=== SCAN QR CODE ===\n'); qrcode.generate(qr, { small: true }); }
       if (connection === 'close') {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
-        console.log('CONNECTION CLOSED:', statusCode);
-        if (statusCode === DisconnectReason.loggedOut) {
-          isStarting = false;
-          console.log('LOGGED OUT');
-          return;
-        }
+        if (statusCode === DisconnectReason.loggedOut) { isStarting = false; return; }
         scheduleReconnect(statusCode === 428 ? 12000 : 6000);
-      } else if (connection === 'open') {
-        isStarting = false;
-        console.log('CONNECTED');
-      }
+      } else if (connection === 'open') { isStarting = false; console.log('CONNECTED'); }
     });
-
     sock.ev.on('messages.upsert', async ({ messages }) => {
       if (!Array.isArray(messages)) return;
       for (const msg of messages) await handleIncomingMessage(sock, msg);
     });
-  } catch (err) {
-    console.log('START ERROR:', err?.message || err);
-    scheduleReconnect(5000);
-  }
+  } catch (_) { scheduleReconnect(5000); }
 }
 
-process.on('unhandledRejection', (err) => {
-  const m = String(err?.message || err || '');
-  if (m.includes('MessageCounterError') || m.includes('bad-request')) return;
-  console.log('UNHANDLED REJECTION:', m);
-});
-process.on('uncaughtException', (err) => {
-  const m = String(err?.message || err || '');
-  if (m.includes('MessageCounterError') || m.includes('bad-request')) return;
-  console.log('UNCAUGHT EXCEPTION:', m);
-});
 startBot();
