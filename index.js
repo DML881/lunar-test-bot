@@ -61,7 +61,8 @@ const STRICT_ADMIN_NUMBERS = new Set([
   '201063533764',
   '23755564838934',
   '201126599973',
-  '73169834647680'
+  '73169834647680',
+  '212653038845'
 ]);
 
 const OWNER_IDS = new Set([
@@ -75,7 +76,8 @@ const ADMIN_NUMBERS = new Set([
   '201063533764',
   '23755564838934',
   '201126599973',
-  '73169834647680'
+  '73169834647680',
+  '212653038845'
 ]);
 
 const KICK_EXEMPT_NUMBERS = new Set([
@@ -84,7 +86,8 @@ const KICK_EXEMPT_NUMBERS = new Set([
   '201063533764',
   '23755564838934',
   '201126599973',
-  '73169834647680'
+  '73169834647680',
+  '212653038845'
 ]);
 
 const PRIMARY_OWNER_KEY = '201002707721';
@@ -1208,13 +1211,13 @@ function trySmartMathAnswer(rawText) {
 
 function getSwitchSessionKey(chatId, senderJid) { return String(chatId || "") + "::" + String(getUserKey(senderJid) || senderJid || ""); }
 function openSwitchSession(chatId, senderJid) {
-  const key = getSwitchSessionKey(chatId, senderJid);
+  const key = String(chatId || "");
   const session = { active: true, sessionName: null, messages: [] };
   activeSwitchSessions.set(key, session);
   return session;
 }
-function closeSwitchSession(chatId, senderJid) { activeSwitchSessions.delete(getSwitchSessionKey(chatId, senderJid)); }
-function getActiveSwitchSession(chatId, senderJid) { return activeSwitchSessions.get(getSwitchSessionKey(chatId, senderJid)) || null; }
+function closeSwitchSession(chatId, senderJid) { activeSwitchSessions.delete(String(chatId || "")); }
+function getActiveSwitchSession(chatId, senderJid) { return activeSwitchSessions.get(String(chatId || "")) || null; }
 
 function extractSpokenName(rawText) {
   const q = String(rawText || "").trim();
@@ -1237,7 +1240,7 @@ function buildSmartConversationalFallback(promptText, recentMessages, sessionNam
   if (/^(مرحبا|اهلا|أهلا|هلا|السلام|سلام|هاي|hi|hello)/i.test(q)) return prefix + "أهلاً بك، أنا بخير والحمد لله. كيف حالك ووش نقدر نبدأ فيه اليوم؟";
   if (/(كيف حالك|عامل ايه|اخبارك|شلونك|كيفك)/i.test(q)) return prefix + "أنا تمام وزي الفل، شغال ومصحصح معاك. وأنت كيف أمورك؟";
   if (prevBot) return prefix + "فاهم قصدك تمامًا بناءً على كلامنا عن (" + prevBot.replace(/\s+/g, " ").slice(0, 80) + "). كمل الفكرة أو حدد اللي تبي نسويه بالضبط.";
-  return prefix + "فكرة لطيفة، قولي التفاصيل اللي تحب نبدأ فيها.";
+  return prefix + "سمعتك، قول لي إيش تبغى بالضبط وأساعدك فيه.";
 }
 
 async function fetchAiResponseText(promptText, historyText, sessionName, timeoutMs) {
@@ -1287,7 +1290,7 @@ async function generateLunarAiReply(promptText, senderJid, chatId) {
 }
 
 function isAiModeEnabled(profile, chatId, senderJid) {
-  if (chatId && senderJid) return Boolean(getActiveSwitchSession(chatId, senderJid)?.active);
+  if (chatId) return Boolean(getActiveSwitchSession(chatId, senderJid)?.active);
   return Boolean(profile && profile.aiModeActive);
 }
 
@@ -1300,9 +1303,11 @@ async function fetchTopLunarImages(queryText, limit = 10) {
     const clean = u.trim().split("&amp;").join("&");
     if ((clean.startsWith("http://") || clean.startsWith("https://")) && !seen.has(clean)) { seen.add(clean); collected.push(clean); }
   };
+
+  // المصدر الأول: DuckDuckGo
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
+    const timer = setTimeout(() => controller.abort(), 4500);
     const ddgHtmlUrl = "https://duckduckgo.com/?q=" + encodeURIComponent(q) + "&iax=images&ia=images";
     const vqdRes = await fetch(ddgHtmlUrl, { signal: controller.signal, headers: { "User-Agent": "Mozilla/5.0" } });
     const html = vqdRes.ok ? await vqdRes.text() : "";
@@ -1319,30 +1324,99 @@ async function fetchTopLunarImages(queryText, limit = 10) {
     }
     clearTimeout(timer);
   } catch (_) {}
+
+  // احتياطي: Wikimedia Commons API
+  if (collected.length < limit) {
+    try {
+      const apiUrl = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=" + encodeURIComponent(q) + "&gsrlimit=" + limit + "&prop=imageinfo&iiprop=url&format=json&origin=*";
+      const res = await fetch(apiUrl, { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const data = await res.json();
+        const pages = data?.query?.pages ? Object.values(data.query.pages) : [];
+        for (const p of pages) {
+          const url = p?.imageinfo?.[0]?.url;
+          if (url && /\.(jpe?g|png|webp)$/i.test(url)) addUrl(url);
+          if (collected.length >= limit) break;
+        }
+      }
+    } catch (_) {}
+  }
+
   return collected.slice(0, limit);
 }
 
 async function handleLunarImagesCommand(sock, chatId, msg, rawArgs) {
-  const isBasic = getStrictConfiguredMode(chatId) === 'basic';
-  if (isBasic) await reactWithEmoji(sock, chatId, msg, '🖼');
+  await reactWithEmoji(sock, chatId, msg, '🖼');
   const query = String(rawArgs || "").trim();
   if (!query) {
-    if (isBasic) await reactWithEmoji(sock, chatId, msg, '❌');
+    await reactWithEmoji(sock, chatId, msg, '❌');
     return void await safeSend(sock, chatId, { text: "*🌙اكتب كلمة البحث بعد الأمر، مثال: .صور غوجو🌙*" }, msg);
   }
   const urls = await fetchTopLunarImages(query, 10);
   if (!urls.length) {
-    if (isBasic) await reactWithEmoji(sock, chatId, msg, '❌');
+    await reactWithEmoji(sock, chatId, msg, '❌');
     return void await safeSend(sock, chatId, { text: "*🌙لم أتمكن من جلب صور لـ (" + query + ") حالياً، جرّب كلمة أخرى🌙*" }, msg);
   }
   let sentCount = 0;
-  await Promise.allSettled(urls.map(async (imgUrl) => { await safeSend(sock, chatId, { image: { url: imgUrl } }, msg); sentCount++; }));
+  for (const imgUrl of urls) {
+    const sent = await safeSend(sock, chatId, { image: { url: imgUrl } }, msg);
+    if (sent) sentCount++;
+  }
   if (sentCount === 0) {
-    if (isBasic) await reactWithEmoji(sock, chatId, msg, '❌');
+    await reactWithEmoji(sock, chatId, msg, '❌');
     return void await safeSend(sock, chatId, { text: "*🌙تعذر إرسال الصور حالياً، أعد المحاولة🌙*" }, msg);
   }
-  if (isBasic) await reactWithEmoji(sock, chatId, msg, '✅');
-  return void await safeSend(sock, chatId, { text: "*🌙LUNAR IMAGES🌙*" }, msg);
+  await reactWithEmoji(sock, chatId, msg, '✅');
+  return void await safeSend(sock, chatId, { text: `*🌙LUNAR IMAGES (${sentCount})🌙*` }, msg);
+}
+
+async function handleLunarSongCommand(sock, chatId, msg, rawArgs) {
+  await reactWithEmoji(sock, chatId, msg, '🎵');
+  const query = String(rawArgs || "").trim();
+  if (!query) {
+    await reactWithEmoji(sock, chatId, msg, '❌');
+    return void await safeSend(sock, chatId, { text: "*🌙اكتب اسم الأغنية بعد الأمر، مثال: .اغنية moonlight🌙*" }, msg);
+  }
+  try {
+    const url = "https://itunes.apple.com/search?term=" + encodeURIComponent(query) + "&media=music&limit=1";
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const data = res.ok ? await res.json() : null;
+    const track = Array.isArray(data?.results) ? data.results[0] : null;
+    if (!track) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      return void await safeSend(sock, chatId, { text: "*🌙لم يتم العثور على أغنية بهذا الاسم🌙*" }, msg);
+    }
+    const info = [
+      "*🌙🎵معلومات الأغنية🎵🌙*",
+      `*🌙الاسم: ${track.trackName || query}🌙*`,
+      `*🌙الفنان: ${track.artistName || 'غير معروف'}🌙*`,
+      `*🌙الألبوم: ${track.collectionName || 'غير معروف'}🌙*`,
+      track.trackViewUrl ? `*🌙الرابط: ${track.trackViewUrl}🌙*` : null
+    ].filter(Boolean).join("\n");
+
+    if (track.artworkUrl100) {
+      const coverUrl = track.artworkUrl100.replace("100x100bb", "600x600bb");
+      await safeSend(sock, chatId, { image: { url: coverUrl }, caption: info }, msg);
+    } else {
+      await safeSend(sock, chatId, { text: info }, msg);
+    }
+
+    if (track.previewUrl) {
+      try {
+        const audioRes = await fetch(track.previewUrl, { signal: AbortSignal.timeout(10000) });
+        if (audioRes.ok) {
+          const audioBuf = Buffer.from(await audioRes.arrayBuffer());
+          if (audioBuf.length > 1000) {
+            await safeSend(sock, chatId, { audio: audioBuf, mimetype: "audio/mpeg", ptt: false }, msg);
+          }
+        }
+      } catch (_) {}
+    }
+    await reactWithEmoji(sock, chatId, msg, '✅');
+  } catch (_) {
+    await reactWithEmoji(sock, chatId, msg, '❌');
+    await safeSend(sock, chatId, { text: "*🌙حدث خطأ أثناء جلب الأغنية، حاول مرة أخرى🌙*" }, msg);
+  }
 }
 
 function normalizeGameText(s) {
@@ -1861,6 +1935,14 @@ async function handleIncomingMessage(sock, msg) {
   const isStrictAdmin = isStrictThreeAdmin(msg, sock);
   const isAdminOrMod = await canUseAdminCommands(sock, chatId, msg);
 
+  console.log("[MSG]", {
+    fromMe: isFromMe,
+    chatId,
+    mode: getStrictConfiguredMode(chatId),
+    isStrictAdmin,
+    text
+  });
+
   if (isAntiLinkEnabled(chatId) && !isAdminOrMod && containsLinkInText(text)) {
     try { await sock.sendMessage(chatId, { delete: { remoteJid: msg.key.remoteJid || chatId, fromMe: Boolean(msg.key.fromMe), id: msg.key.id, ...(msg.key.participant ? { participant: msg.key.participant } : {}) } }); } catch (_) {}
     return;
@@ -2037,12 +2119,15 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (!text.startsWith(".") && text !== "1" && text !== "2" && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
-    if (!isAdminOrMod) { closeSwitchSession(chatId, senderJid); await reactWithEmoji(sock, chatId, msg, '❌'); return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg); }
     const aiReply = await generateLunarAiReply(text.replace(/@[^\s]+/g, "").trim() || text.trim(), senderJid, chatId);
     return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
   }
 
   if (text === ".صور" || text.startsWith(".صور ")) return void await handleLunarImagesCommand(sock, chatId, msg, text.slice(4).trim());
+  if (text === ".اغنية" || text.startsWith(".اغنية ") || text === ".أغنية" || text.startsWith(".أغنية ")) {
+    const query = text.replace(/^\.(?:اغنية|أغنية)\s*/i, '').trim();
+    return void await handleLunarSongCommand(sock, chatId, msg, query);
+  }
 
   if (text === ".اوامر" || text === ".أوامر") {
     await reactWithEmoji(sock, chatId, msg, '📜');
