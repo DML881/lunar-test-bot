@@ -2576,11 +2576,45 @@ async function handlePendingShopReply(sock, chatId, msg, senderJid, text) {
 }
 
 async function handleLunarShopCommands(sock, chatId, msg, senderJid, text) {
-  // .متجر
+    // .متجر
   if (text === '.متجر') {
     await reactWithEmoji(sock, chatId, msg, '🏪');
-    const lines = LUNAR_SHOP_ITEMS.map((item) => `_*${item.emoji} ${item.name} - ${item.price} LC*_`);
-    const reply = ['_*🌙LUNAR SHOP🌙*_', همممممم, '_*🌙LUNAR SHOP🌙*_'].join('\n');
+    const reply = [
+      '_*🌙LUNAR SHOP🌙*_',
+      '_*🌙✨طلب ملصقات✨🌙*_',
+      '_*🌙✨صنع ملصقات على الطلب✨🌙*_',
+      '_*🌙100LC🌙*_',
+      '_*🌙🪪تغيير اللقب🪪🌙*_',
+      '_*🌙🪪تغيير لقبك للقب جديد🪪🌙*_',
+      '_*🌙250LC🌙*_',
+      '_*🌙📛محو انذار📛🌙*_',
+      '_*🌙📛حذف انذار من بروفايلك📛🌙*_',
+      '_*🌙500LC🌙*_',
+      '_*🌙🛡درع الحماية🛡🌙*_',
+      '_*🌙🛡حماية من انذار🛡🌙*_',
+      '_*🌙450LC🌙*_',
+      '_*🌙⚠️مرسوم الانذار⚠️🌙*_',
+      '_*🌙⚠️اعطاء انذار لاحد⚠️🌙*_',
+      '_*🌙300LC🌙*_',
+      '_*🌙🌟رتبة النجم🌟🌙*_',
+      '_*🌙🌟رتبة PREMIUM🌟🌙*_',
+      '_*🌙5000LC🌙*_',
+      '_🎙مقابلة النخبة🎙🌙*_',
+      '_*🌙🎙INTERVIEW🎙🌙*_',
+      '_*🌙7500LC🌙*_',
+      '_*🌙🎁صندوق الجوائز🎁🌙*_',
+      '_*🌙🎁جائزة عشوائية من المتجر🎁🌙*_',
+      '_*🌙500LC🌙*_',
+      '_*🌙🍀بطاقة الحظ🍀🌙*_',
+      '_*🌙🍀تعطيك على حسب حظك🍀🌙*_',
+      '_*🌙200LC🌙*_',
+      '_*🌙👑رتبة التاج الملكي👑🌙*_',
+      '_*🌙👑رتبة VIP👑🌙*_',
+      '_*🌙10000LC🌙*_',
+      '_*🌙للشراء اكتب🌙*_',
+      '_*🌙.شراء اسم المنتج🌙*_',
+      '_*🌙LUNAR SHOP🌙*_'
+    ].join('\n');
     await safeSend(sock, chatId, { text: reply }, msg);
     return true;
   }
