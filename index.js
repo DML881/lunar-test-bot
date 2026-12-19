@@ -47,7 +47,8 @@ const { execFile } = require('child_process');
 // =               اعدادات الصلاحيات والملفات          =
 // =====================================================
 const FOUNDER_ID = '201002707721';
-const OWNER_ONLY_MESSAGE = '*⚠️هذا الامر للمؤسس فقط⚠️*';
+const OWNER_ONLY_MESSAGE = '*🌙هذا الامر للمؤسس فقط🌙*';
+const ADMIN_ONLY_MESSAGE = '*🌙هذا الأمر للادمن فقط🌙*';
 
 const FOUNDER_IDENTIFIERS = new Set([
   '201002707721',
@@ -143,31 +144,6 @@ function getShopActionKey(chatId, senderJid) {
 function addItemToUserBag(profile, itemName, qty = 1) {
   if (!profile.bag || typeof profile.bag !== 'object') profile.bag = {};
   profile.bag[itemName] = (Number(profile.bag[itemName]) || 0) + qty;
-}
-
-function removeItemFromUserBag(profile, itemName, qty = 1) {
-  if (!profile.bag || typeof profile.bag !== 'object') return false;
-  const curr = Number(profile.bag[itemName]) || 0;
-  if (curr < qty) return false;
-  const next = curr - qty;
-  if (next <= 0) {
-    delete profile.bag[itemName];
-  } else {
-    profile.bag[itemName] = next;
-  }
-  return true;
-}
-
-function drawWeightedShopPrize() {
-  const pool = LUNAR_SHOP_ITEMS.filter((item) => item.name !== 'صندوق الجوائز' && !item.maintenance);
-  const weights = pool.map((item) => 1 / item.price);
-  const totalWeight = weights.reduce((a, b) => a + b, 0);
-  let rand = Math.random() * totalWeight;
-  for (let i = 0; i < pool.length; i++) {
-    rand -= weights[i];
-    if (rand <= 0) return pool[i];
-  }
-  return pool[0];
 }
 
 function getTstFolderCandidates() {
@@ -380,7 +356,6 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const GROUP_META_CACHE_TTL_MS = 30 * 1000;
 
 const activeGames = new Map();
-const pendingSongRequests = new Map();
 const processedIds = new Set();
 const botSentMsgIds = new Set();
 const chatModerators = new Map();
@@ -410,9 +385,7 @@ function loadDeletedMessagesFromDisk() {
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object') {
       for (const [chatId, list] of Object.entries(parsed)) {
-        if (Array.isArray(list)) {
-          deletedMessagesStore.set(chatId, list.slice(-100));
-        }
+        if (Array.isArray(list)) deletedMessagesStore.set(chatId, list.slice(-100));
       }
     }
   } catch (_) {}
@@ -461,19 +434,6 @@ function recordDeletedMessage(chatId, targetMsgId, fallbackText = null) {
 function containsLinkInText(rawText) {
   const s = String(rawText || '');
   return /(?:https?:\/\/|www\.|chat\.whatsapp\.com\/|whatsapp\.com\/channel\/|t\.me\/|telegram\.me\/|discord\.gg\/|youtu\.be\/|youtube\.com\/|instagram\.com\/|tiktok\.com\/|facebook\.com\/|fb\.watch\/|x\.com\/|twitter\.com\/)/i.test(s);
-}
-
-function extractMentionedOrSenderTarget(msg, fallbackSenderJid) {
-  const mentioned = getMentionedJids(msg);
-  if (mentioned && mentioned.length > 0) return mentioned[0];
-  return fallbackSenderJid;
-}
-
-function extractNumberBeforeMention(rawText, prefix) {
-  const withoutCmd = String(rawText || '').slice(prefix.length);
-  const withoutMentions = withoutCmd.replace(/@[0-9]+/g, ' ').trim();
-  const num = parsePositiveBigInt(withoutMentions);
-  return num ? Number(num) : null;
 }
 
 async function getCachedGroupMetadata(sock, chatId) {
@@ -592,6 +552,7 @@ function loadPersistentData() {
     users: {}, adminBalance: '0', modes: {},
     modeControl: { activeMode: 'guild', authorized: true },
     extraFounders: [], extraAdmins: [],
+    groupModerators: {},
     secretConfig: { password: null, overrides: {}, customQuestions: [] }
   };
   const primary = tryReadJsonFile(DATA_FILE);
@@ -622,6 +583,7 @@ function loadPersistentData() {
     modeControl: { activeMode: 'guild', authorized: true },
     extraFounders: Array.isArray(source.extraFounders) ? [...new Set(source.extraFounders.map(normalizeDigits).filter(Boolean))] : [],
     extraAdmins: Array.isArray(source.extraAdmins) ? [...new Set(source.extraAdmins.map(normalizeDigits).filter(Boolean))] : [],
+    groupModerators: source.groupModerators && typeof source.groupModerators === 'object' ? source.groupModerators : {},
     secretConfig: {
       password: typeof sec.password === 'string' && sec.password.trim() ? sec.password.trim() : null,
       overrides: sec.overrides && typeof sec.overrides === 'object' ? sec.overrides : {},
@@ -633,6 +595,7 @@ function loadPersistentData() {
 const db = loadPersistentData();
 db.extraFounders = [];
 db.extraAdmins = [];
+if (!db.groupModerators || typeof db.groupModerators !== 'object') db.groupModerators = {};
 if (!db.secretConfig || typeof db.secretConfig !== 'object') db.secretConfig = { password: null, overrides: {}, customQuestions: [] };
 if (!Array.isArray(db.secretConfig.customQuestions)) db.secretConfig.customQuestions = [];
 db.modeControl = { activeMode: 'guild', authorized: true };
@@ -714,37 +677,12 @@ function getUserProfile(jid) {
   return u;
 }
 
-function findUserByTitle(titleQuery) {
-  const qNorm = normalizeGameText(titleQuery);
-  if (!qNorm || !db.users || typeof db.users !== 'object') return null;
-  for (const [key, prof] of Object.entries(db.users)) {
-    if (!prof || !prof.title) continue;
-    if (normalizeGameText(prof.title) === qNorm) {
-      return { jid: String(key).includes('@') ? key : `${normalizeId(key) || key}@s.whatsapp.net`, key, profile: prof };
-    }
-  }
-  for (const [key, prof] of Object.entries(db.users)) {
-    if (!prof || !prof.title) continue;
-    if (normalizeGameText(prof.title).includes(qNorm)) {
-      return { jid: String(key).includes('@') ? key : `${normalizeId(key) || key}@s.whatsapp.net`, key, profile: prof };
-    }
-  }
-  return null;
-}
-
 const WIN_MESSAGE = '*🌙مبروك لقد فزت🌙*';
 const GAMES_BANNED_MESSAGE = '*🌙الالعاب مقفولة حاليا🌙*';
 const MAX_GAME_ATTEMPTS = 3;
 
 const NEW_LUNAR_MENU = [
-  "*🌙👑اوامر المؤسس👑🌙*",
-  "*🌙سكريت—فتح الاوامر السرية🌙*",
-  "*🌙تعيين باس—اضافة باسورد🌙*",
-  "*🌙ازالة الباس—ازالة الباسورد🌙*",
-  "*🌙تعيين اجابة—تغيير اجابة🌙*",
-  "*🌙تعيين سؤال—اضافة سؤال🌙*",
-  "*🌙ازالة سؤال—حذف سؤال🌙*",
-  "*🌙🛡اوامر الأدمن🛡🌙*",
+  "*🌙👑اوامر المشرفين👑🌙*",
   "*🌙تست—تأكيد ان البوت شغال🌙*",
   "*🌙فلوس رقم—اضافة للادمن🌙*",
   "*🌙خصم رقم—خصم من الادمن🌙*",
@@ -779,6 +717,8 @@ const NEW_LUNAR_MENU = [
   "*🌙سويتش—فتح مود الAI🌙*",
   "*🌙فعالية القلوب—فتح فعالية القلوب🌙*",
   "*🌙بدء الفعالية—بدء فعالية القلوب🌙*",
+  "*🌙مشاركة @شخص—تسجيل لشخص🌙*",
+  "*🌙الغاء الفعالية—الغاء فعالية القلوب🌙*",
   "*🌙🎮اوامر الالعاب🎮🌙*",
   "*🌙تفكيك—تفكيك اسم شخصية🌙*",
   "*🌙تركيب—تركيب اسم شخصية🌙*",
@@ -793,7 +733,8 @@ const NEW_LUNAR_MENU = [
   "*🌙متجر—فتح قائمة المتجر🌙*",
   "*🌙حقيبة—فتح حقيبتك لمعرفة ما فيها🌙*",
   "*🌙مشاركة—مشاركة فالفعالية🌙*",
-  "*🌙خصم قلب—خصم قلب من شخص🌙*"
+  "*🌙خصم قلب—خصم قلب من شخص🌙*",
+  "*🌙خروج—خروج من الفعالية🌙*"
 ].join("\n");
 
 const NEW_LUNAR_GAMES_LIST = [
@@ -883,6 +824,10 @@ const HEART_SLOT_META = [
   { num: '⑰', color: '💓' }, { num: '⑱', color: '💘' }, { num: '⑲', color: '❤️‍🔥' }, { num: '⑳', color: '❤️‍🩹' }
 ];
 
+function sleepMs(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function getHostDisplayName(senderJid) {
   const prof = getUserProfile(senderJid);
   if (prof?.title && String(prof.title).trim()) return String(prof.title).trim();
@@ -930,9 +875,24 @@ function getAllHeartParticipants(ev) {
   return (ev?.slots || []).filter((s) => s.jid);
 }
 
+function getHeartEventWinnerKey(senderJid) {
+  return getUserKey(senderJid) || normalizeId(senderJid) || String(senderJid || '').trim();
+}
+
 async function startRandomHeartEventRound(sock, chatId, quotedMsg) {
   const ev = heartEvents.get(chatId);
   if (!ev || !ev.started || ev.finished) return;
+
+  ev.pendingEliminatorKey = null;
+  ev.pendingEliminatorJid = null;
+
+  await safeSend(sock, chatId, { text: '*🌙3🌙*' }, quotedMsg);
+  await sleepMs(1000);
+  await safeSend(sock, chatId, { text: '*🌙2🌙*' }, quotedMsg);
+  await sleepMs(1000);
+  await safeSend(sock, chatId, { text: '*🌙1🌙*' }, quotedMsg);
+  await sleepMs(900);
+
   const gameTypes = ['tafkik', 'tarkib', 'flag', 'riddle', 'typing'];
   const pick = gameTypes[Math.floor(Math.random() * gameTypes.length)];
 
@@ -965,6 +925,21 @@ async function startRandomHeartEventRound(sock, chatId, quotedMsg) {
   await safeSend(sock, chatId, { text: `*🌙اكتب الجملة🌙*\n*🌙${quote}🌙*` }, quotedMsg);
 }
 
+async function promptHeartEventEliminationAfterWin(sock, chatId, winnerJid, answerText, gameLabel, quotedMsg) {
+  const ev = heartEvents.get(chatId);
+  const mentionTag = "@" + String(winnerJid || "").split("@")[0];
+  await safeSend(sock, chatId, {
+    text: [WIN_MESSAGE, `*🌙الفائز: ${mentionTag}🌙*`, `*🌙الاجابة: ${answerText}🌙*`, `*🌙اللعبة: ${gameLabel}🌙*`].join('\n'),
+    mentions: winnerJid ? [winnerJid] : []
+  }, quotedMsg);
+
+  if (ev && ev.started && !ev.finished) {
+    ev.pendingEliminatorKey = getHeartEventWinnerKey(winnerJid);
+    ev.pendingEliminatorJid = winnerJid;
+    await safeSend(sock, chatId, { text: '*🌙لاختيار شخص اكتب🌙\n*🌙.خصم قلب لقب🌙*' }, quotedMsg);
+  }
+}
+
 async function finishHeartEventIfNeeded(sock, chatId, quotedMsg) {
   const ev = heartEvents.get(chatId);
   if (!ev || !ev.started || ev.finished) return false;
@@ -973,6 +948,8 @@ async function finishHeartEventIfNeeded(sock, chatId, quotedMsg) {
 
   ev.finished = true;
   ev.started = false;
+  ev.pendingEliminatorKey = null;
+  ev.pendingEliminatorJid = null;
   activeGames.delete(chatId);
   activeMinigameRounds.delete(chatId);
 
@@ -995,10 +972,87 @@ async function finishHeartEventIfNeeded(sock, chatId, quotedMsg) {
   return true;
 }
 
+// =====================================================
+// =               نظام المشرفين والصلاحيات          =
+// =====================================================
 function getChatModSet(chatId) {
   if (!chatModerators.has(chatId)) chatModerators.set(chatId, new Set());
   return chatModerators.get(chatId);
 }
+
+function getGroupModStorage(chatId) {
+  if (!db.groupModerators[chatId] || typeof db.groupModerators[chatId] !== 'object') {
+    db.groupModerators[chatId] = {};
+  }
+  return db.groupModerators[chatId];
+}
+
+function isBotGroupModerator(chatId, jid) {
+  if (!chatId || !jid) return false;
+  const key = getUserKey(jid);
+  const num = normalizeId(jid);
+  const memSet = getChatModSet(chatId);
+  if (memSet.has(jid) || (key && memSet.has(key)) || (num && memSet.has(num))) return true;
+  const saved = getGroupModStorage(chatId);
+  return Boolean((key && saved[key]) || (num && saved[num]) || saved[jid]);
+}
+
+function setBotGroupModerator(chatId, jid, enabled) {
+  if (!chatId || !jid) return;
+  const key = getUserKey(jid);
+  const num = normalizeId(jid);
+  const memSet = getChatModSet(chatId);
+  const saved = getGroupModStorage(chatId);
+
+  if (enabled) {
+    if (key) { memSet.add(key); saved[key] = true; }
+    if (num) { memSet.add(num); saved[num] = true; }
+    memSet.add(jid);
+  } else {
+    for (const entry of [...memSet]) {
+      if (entry === jid || (key && entry === key) || (num && normalizeId(entry) === num)) memSet.delete(entry);
+    }
+    if (key) delete saved[key];
+    if (num) delete saved[num];
+    delete saved[jid];
+  }
+  savePersistentData();
+}
+
+async function isWhatsAppGroupAdmin(sock, chatId, senderJid) {
+  if (!chatId || !chatId.endsWith('@g.us') || !senderJid) return false;
+  const meta = await getCachedGroupMetadata(sock, chatId);
+  const participants = meta?.participants || [];
+  const senderNum = normalizeId(senderJid);
+  return participants.some((p) => {
+    const isAdmin = p?.admin === 'admin' || p?.admin === 'superadmin';
+    if (!isAdmin) return false;
+    const ids = [p.id, p.jid, p.lid].filter(Boolean);
+    return ids.some((id) => id === senderJid || (senderNum && normalizeId(id) === senderNum));
+  });
+}
+
+async function canUseAdminCommands(sock, chatId, msg) {
+  if (isPrimaryAdmin(msg, sock)) return true;
+  const candidates = getSenderCandidates(msg, sock);
+  for (const jid of candidates) {
+    if (isBotGroupModerator(chatId, jid)) return true;
+    if (await isWhatsAppGroupAdmin(sock, chatId, jid)) return true;
+  }
+  return false;
+}
+
+async function requireModeratorCommand(sock, chatId, msg, emoji = null) {
+  const allowed = await canUseAdminCommands(sock, chatId, msg);
+  if (allowed) {
+    if (emoji) await reactWithEmoji(sock, chatId, msg, emoji);
+    return true;
+  }
+  await reactWithEmoji(sock, chatId, msg, '❌');
+  await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
+  return false;
+}
+
 function isChatMuted(chatId) { return Boolean(mutedChats.get(chatId)); }
 function setChatMuted(chatId, muted) { mutedChats.set(chatId, Boolean(muted)); }
 function areGamesBanned(chatId) { return Boolean(gamesBannedChats.get(chatId)); }
@@ -1110,13 +1164,12 @@ function getMentionedJids(msg) {
   return Array.isArray(ctx?.mentionedJid) && ctx.mentionedJid.length > 0 ? ctx.mentionedJid : [];
 }
 function getQuotedImageMessage(msg) { return unwrapMessage(getContextInfo(msg)?.quotedMessage)?.imageMessage || null; }
-function isAuthorizedMod(chatId, msg, sock) { return isPrimaryAdmin(msg, sock); }
 function isStrictThreeAdmin(msg, sock) { return isPrimaryAdmin(msg, sock); }
 
 function canPlayGamesInChat(chatId, msg, isFromMe, sock) {
   const senderJid = getPrimarySenderJid(msg);
   if (isUserBannedFromGames(chatId, senderJid)) return false;
-  if (areGamesBanned(chatId)) return Boolean(isAuthorizedMod(chatId, msg, sock));
+  if (areGamesBanned(chatId)) return Boolean(isPrimaryAdmin(msg, sock));
   return true;
 }
 
@@ -1124,7 +1177,7 @@ function shouldCountWinForSender(chatId, msg, isFromMe, sock) {
   const ev = heartEvents.get(chatId);
   if (ev && ev.started && !ev.finished) return false;
   if (isGlobalWinLocked(chatId)) return false;
-  if (isAuthorizedMod(chatId, msg, sock)) return isAdminWinEnabled(chatId);
+  if (isPrimaryAdmin(msg, sock)) return isAdminWinEnabled(chatId);
   return true;
 }
 
@@ -1172,75 +1225,6 @@ function runCommand(cmd, args, timeoutMs = 60000) {
       else resolve(stdout);
     });
   });
-}
-function formatUploadDate(rawDate) {
-  if (!rawDate) return 'غير معروف';
-  const s = String(rawDate).trim();
-  return /^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : s;
-}
-function detectSongLanguage(info) {
-  const langCode = String(info?.language || '').toLowerCase().trim();
-  const sample = `${info?.title || ''} ${info?.description || ''}`;
-  const map = { ar: 'العربية', en: 'الإنجليزية', ja: 'اليابانية', ko: 'الكورية', es: 'الإسبانية', fr: 'الفرنسية', tr: 'التركية', hi: 'الهندية', ru: 'الروسية', de: 'الألمانية', pt: 'البرتغالية', it: 'الإيطالية' };
-  if (langCode && map[langCode]) return map[langCode];
-  if (/[\u0600-\u06FF]/.test(sample)) return 'العربية';
-  if (/[\u3040-\u30FF\u4E00-\u9FFF]/.test(sample)) return 'اليابانية';
-  if (/[\uAC00-\uD7AF]/.test(sample)) return 'الكورية';
-  if (/[A-Za-z]/.test(sample)) return 'الإنجليزية';
-  return langCode || 'غير معروف';
-}
-function cleanSongTitle(rawTitle, fallbackQuery) {
-  const cleaned = String(rawTitle || '').replace(/^\.اغنية\s*/i, '').trim();
-  return cleaned || String(fallbackQuery || '').replace(/^\.اغنية\s*/i, '').trim() || 'غير معروف';
-}
-async function fetchSongDetails(query) {
-  const cleanQuery = String(query || "").replace(/^\.اغنية\s*/i, "").trim();
-  const stdout = await runCommand("yt-dlp", [
-    "ytsearch1:" + cleanQuery, "--flat-playlist", "--dump-json", "--no-warnings", "--no-playlist"
-  ], 25000);
-  const firstLine = stdout.trim().split("\n").find((l) => l.trim().startsWith("{"));
-  if (!firstLine) throw new Error("no_result");
-  const item = JSON.parse(firstLine);
-  const videoId = item?.id ? String(item.id).trim() : null;
-  const videoUrl = item?.webpage_url || item?.url || (videoId ? "https://www.youtube.com/watch?v=" + videoId : null);
-  if (!videoUrl) throw new Error("missing_url");
-  const title = cleanSongTitle(item?.title || cleanQuery, cleanQuery);
-  const singer = item?.uploader ? String(item.uploader).trim().replace(/\s*-\s*Topic$/i, "") : (item?.channel ? String(item.channel).trim() : "غير معروف");
-  const views = typeof item?.view_count === "number" ? item.view_count.toLocaleString("en-US") : "غير متاح";
-  const uploadDate = formatUploadDate(item?.upload_date);
-  const language = detectSongLanguage({ title, description: item?.description || "" });
-  const thumbnail = videoId ? "https://i.ytimg.com/vi/" + videoId + "/hqdefault.jpg" : null;
-  return { videoUrl, title, singer, views, uploadDate, language, thumbnail };
-}
-async function downloadImageBuffer(url) {
-  if (!url) return null;
-  try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    if (!res.ok) return null;
-    return Buffer.from(await res.arrayBuffer());
-  } catch (_) { return null; }
-}
-async function downloadSongMedia(songInfo, mode) {
-  if (!songInfo?.videoUrl) throw new Error("missing_video_url");
-  const stamp = Date.now() + "_" + Math.random().toString(36).slice(2, 7);
-  const commonArgs = [songInfo.videoUrl, "--extractor-args", "youtube:player_client=android,ios,web", "--no-playlist", "--no-warnings", "--retries", "2", "--socket-timeout", "15"];
-  if (mode === "1") {
-    const outM4a = path.join(MEDIA_TEMP_DIR, stamp + ".m4a");
-    try {
-      await runCommand("yt-dlp", [...commonArgs, "-f", "bestaudio[ext=m4a]/bestaudio/best", "--extract-audio", "--audio-format", "m4a", "-o", outM4a], 45000);
-    } catch (_) {
-      const rawFile = path.join(MEDIA_TEMP_DIR, stamp + "_raw.mp4");
-      await runCommand("yt-dlp", [...commonArgs, "-f", "worst[ext=mp4]/best[height<=360]/best", "-o", rawFile], 45000);
-      await runCommand("ffmpeg", ["-y", "-i", rawFile, "-vn", "-acodec", "aac", outM4a], 30000);
-      try { fs.unlinkSync(rawFile); } catch (_) {}
-    }
-    if (!fs.existsSync(outM4a) || fs.statSync(outM4a).size === 0) throw new Error("empty_audio");
-    return { filePath: outM4a, type: "audio" };
-  }
-  const outMp4 = path.join(MEDIA_TEMP_DIR, stamp + ".mp4");
-  await runCommand("yt-dlp", [...commonArgs, "-f", "best[height<=480][ext=mp4]/best[ext=mp4]/18/best", "--merge-output-format", "mp4", "-o", outMp4], 65000);
-  if (!fs.existsSync(outMp4) || fs.statSync(outMp4).size === 0) throw new Error("empty_video");
-  return { filePath: outMp4, type: "video" };
 }
 
 function evalSimpleArithmetic(exprStr) {
@@ -1491,6 +1475,10 @@ async function checkAndHandleGameWinner(sock, chatId, msg, senderJid, rawText, i
 
   await reactWithEmoji(sock, chatId, msg, '✅');
   activeMinigameRounds.delete(chatId);
+  if (round.isHeartEventRound) {
+    await promptHeartEventEliminationAfterWin(sock, chatId, senderJid, displayAnswer, gameLabel, msg);
+    return true;
+  }
   if (shouldCountWinForSender(chatId, msg, isFromMe, sock)) {
     awardLunarCoinsToWinner(senderJid, 5);
     await safeSend(sock, chatId, { text: buildGameWinMessage(senderJid, displayAnswer, gameLabel), mentions: [senderJid] }, msg);
@@ -1627,7 +1615,6 @@ async function executeSecretSuiteAction(sock, chatId, msg, text) {
     await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     return true;
   }
-  const senderJid = getPrimarySenderJid(msg) || sock.user?.id || '';
 
   if (t === '.قفل الفوز') { await reactWithEmoji(sock, chatId, msg, '🔒'); setGlobalWinLocked(chatId, true); setAdminWinEnabled(chatId, false); await safeSend(sock, chatId, { text: '*🌙تم قفل احتساب الفوز للكل🌙*' }, msg); return true; }
   if (t === '.فتح الفوز') { await reactWithEmoji(sock, chatId, msg, '🔓'); setGlobalWinLocked(chatId, false); setAdminWinEnabled(chatId, true); await safeSend(sock, chatId, { text: '*🌙تم فتح احتساب الفوز للكل🌙*' }, msg); return true; }
@@ -1932,30 +1919,80 @@ async function handleIncomingMessage(sock, msg) {
   const auth = getAuthState(sock, msg);
   const isFromMe = auth.isFromMe;
   const isStrictAdmin = isStrictThreeAdmin(msg, sock);
-  const currentMode = getStrictConfiguredMode(chatId);
-  const isGuild = currentMode === 'guild';
+  const isAdminOrMod = await canUseAdminCommands(sock, chatId, msg);
 
-  if (isAntiLinkEnabled(chatId) && !isStrictAdmin && containsLinkInText(text)) {
+  if (isAntiLinkEnabled(chatId) && !isAdminOrMod && containsLinkInText(text)) {
     try { await sock.sendMessage(chatId, { delete: { remoteJid: msg.key.remoteJid || chatId, fromMe: Boolean(msg.key.fromMe), id: msg.key.id, ...(msg.key.participant ? { participant: msg.key.participant } : {}) } }); } catch (_) {}
     return;
   }
 
-  if (text === '.تشغيل') { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); setChatMuted(chatId, false); await reactWithEmoji(sock, chatId, msg, '▶️'); return void await safeSend(sock, chatId, { text: '*🌙تم تشغيل البوت🌙*' }, msg); }
-  if (text === '.ايقاف') { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); setChatMuted(chatId, true); await reactWithEmoji(sock, chatId, msg, '⏸'); return void await safeSend(sock, chatId, { text: '*🌙تم ايقاف البوت🌙*' }, msg); }
+  if (text === '.تشغيل') { if (!(await requireModeratorCommand(sock, chatId, msg, '▶️'))) return; setChatMuted(chatId, false); return void await safeSend(sock, chatId, { text: '*🌙تم تشغيل البوت🌙*' }, msg); }
+  if (text === '.ايقاف') { if (!(await requireModeratorCommand(sock, chatId, msg, '⏸'))) return; setChatMuted(chatId, true); return void await safeSend(sock, chatId, { text: '*🌙تم ايقاف البوت🌙*' }, msg); }
   if (isChatMuted(chatId)) return;
 
   // =====================================================
   // =               أوامر نظام فعالية القلوب            =
   // =====================================================
   if (text === '.فعالية القلوب') {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
-    await reactWithEmoji(sock, chatId, msg, '💛');
-    const ev = { hostName: getHostDisplayName(senderJid), hostJid: senderJid, slots: createEmptyHeartSlots(), started: false, finished: false };
+    if (!(await requireModeratorCommand(sock, chatId, msg, '💛'))) return;
+    const ev = {
+      hostName: getHostDisplayName(senderJid),
+      hostJid: senderJid,
+      slots: createEmptyHeartSlots(),
+      started: false,
+      finished: false,
+      pendingEliminatorKey: null,
+      pendingEliminatorJid: null
+    };
     heartEvents.set(chatId, ev); activeGames.delete(chatId); activeMinigameRounds.delete(chatId);
     return void await safeSend(sock, chatId, { text: buildHeartEventBoardText(ev) }, msg);
   }
 
+  if (text === '.الغاء فعالية القلوب' || text === '.الغاء الفعالية' || text === '.إلغاء الفعالية') {
+    if (!(await requireModeratorCommand(sock, chatId, msg, '💔'))) return;
+    heartEvents.delete(chatId);
+    activeGames.delete(chatId);
+    activeMinigameRounds.delete(chatId);
+    return void await safeSend(sock, chatId, { text: '*🌙تم الغاء فعالية القلوب حاليا🌙*' }, msg);
+  }
+
+  if (text === '.خروج') {
+    await reactWithEmoji(sock, chatId, msg, '💔');
+    const ev = heartEvents.get(chatId);
+    if (!ev || ev.finished) return void await safeSend(sock, chatId, { text: '*🌙لا توجد فعالية قلوب مفتوحة حالياً🌙*' }, msg);
+    const senderKey = getHeartEventWinnerKey(senderJid);
+    const slot = ev.slots.find((s) => s.jid && (s.jid === senderJid || getHeartEventWinnerKey(s.jid) === senderKey));
+    if (!slot) return void await safeSend(sock, chatId, { text: '*🌙أنت غير مشارك في الفعالية🌙*' }, msg);
+    slot.jid = null;
+    slot.title = '…لقب…';
+    slot.hearts = 3;
+    slot.eliminated = false;
+    return void await safeSend(sock, chatId, { text: buildHeartEventBoardText(ev) }, msg);
+  }
+
   if (text === '.مشاركة' || text.startsWith('.مشاركة ')) {
+    const mentioned = getMentionedJids(msg);
+    const isAdminShare = mentioned.length > 0 || /^\.مشاركة\s+@/.test(text);
+    if (isAdminShare) {
+      if (!(await requireModeratorCommand(sock, chatId, msg, '🎟'))) return;
+      const ev = heartEvents.get(chatId);
+      if (!ev || ev.finished) return void await safeSend(sock, chatId, { text: '*🌙لا توجد فعالية قلوب مفتوحة حالياً🌙*' }, msg);
+      const targetJid = mentioned[0];
+      if (!targetJid) return void await safeSend(sock, chatId, { text: '*🌙يرجى منشن الشخص المطلوب🌙*' }, msg);
+      const rawTitle = extractCommandArgsWithoutMentions(text, '.مشاركة').trim();
+      const chosenTitle = rawTitle || getUserProfile(targetJid)?.title || (normalizeId(targetJid) || 'مشارك');
+      const targetKey = getHeartEventWinnerKey(targetJid);
+      const existing = ev.slots.find((s) => s.jid && (s.jid === targetJid || getHeartEventWinnerKey(s.jid) === targetKey));
+      if (existing) {
+        existing.title = chosenTitle;
+      } else {
+        const emptySlot = ev.slots.find((s) => !s.jid);
+        if (!emptySlot) { await reactWithEmoji(sock, chatId, msg, '❌'); return void await safeSend(sock, chatId, { text: '*🌙اكتمل عدد المشاركين (20/20)🌙*' }, msg); }
+        emptySlot.jid = targetJid; emptySlot.title = chosenTitle; emptySlot.hearts = 3; emptySlot.eliminated = false;
+      }
+      return void await safeSend(sock, chatId, { text: buildHeartEventBoardText(ev) }, msg);
+    }
+
     await reactWithEmoji(sock, chatId, msg, '🎟');
     const ev = heartEvents.get(chatId);
     if (!ev || ev.finished) return void await safeSend(sock, chatId, { text: '*🌙لا توجد فعالية قلوب مفتوحة حالياً🌙*' }, msg);
@@ -1971,27 +2008,40 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text.startsWith('.خصم قلب ') || text.startsWith('.خصم لقب ')) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
     const ev = heartEvents.get(chatId);
+    if (!ev || !ev.started || ev.finished) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      return void await safeSend(sock, chatId, { text: '*🌙لا توجد فعالية قلوب جارية حالياً🌙*' }, msg);
+    }
+    const senderKey = getHeartEventWinnerKey(senderJid);
+    if (!ev.pendingEliminatorKey || ev.pendingEliminatorKey !== senderKey) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      return void await safeSend(sock, chatId, { text: '*🌙هذا الأمر للفائز باللعبة فقط🌙*' }, msg);
+    }
+
     const qNorm = normalizeGameText(text.replace(/^\.(?:خصم قلب|خصم لقب)\s+/i, '').trim());
-    const targetSlot = ev ? (ev.slots.find((s) => s.jid && normalizeGameText(s.title) === qNorm) || ev.slots.find((s) => s.jid && normalizeGameText(s.title).includes(qNorm))) : null;
-    if (!targetSlot) { await reactWithEmoji(sock, chatId, msg, '❌'); return void await safeSend(sock, chatId, { text: '*🌙هذا اللقب غير مشارك او غير موجود🌙*\n*🌙جرب مره اخرى بلقب اخر🌙*' }, msg); }
-    await reactWithEmoji(sock, chatId, msg, '💔');
+    const targetSlot = ev.slots.find((s) => s.jid && normalizeGameText(s.title) === qNorm) || ev.slots.find((s) => s.jid && normalizeGameText(s.title).includes(qNorm));
+    if (!targetSlot) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      return void await safeSend(sock, chatId, { text: '*🌙هذا اللقب غير مشارك او غير موجود🌙*\n*🌙جرب مره اخرى بلقب اخر🌙*' }, msg);
+    }
+
+    await reactWithEmoji(sock, chatId, msg, '❤️‍🔥');
     targetSlot.hearts = Math.max(0, (Number(targetSlot.hearts) || 0) - 1);
     if (targetSlot.hearts === 0) targetSlot.eliminated = true;
+    ev.pendingEliminatorKey = null;
+    ev.pendingEliminatorJid = null;
+
     await safeSend(sock, chatId, { text: buildHeartEventBoardText(ev) }, msg);
-    if (ev.started && !ev.finished) {
-      const ended = await finishHeartEventIfNeeded(sock, chatId, msg);
-      if (!ended) await startRandomHeartEventRound(sock, chatId, msg);
-    }
+    const ended = await finishHeartEventIfNeeded(sock, chatId, msg);
+    if (!ended) await startRandomHeartEventRound(sock, chatId, msg);
     return;
   }
 
   if (text === '.بدء الفعالية') {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg, '🔥'))) return;
     const ev = heartEvents.get(chatId);
     if (!ev || getAliveHeartParticipants(ev).length < 2) { await reactWithEmoji(sock, chatId, msg, '❌'); return void await safeSend(sock, chatId, { text: '*🌙يجب وجود مشاركين على الأقل لبدء الفعالية🌙*' }, msg); }
-    await reactWithEmoji(sock, chatId, msg, '🔥');
     ev.started = true; ev.finished = false;
     await startRandomHeartEventRound(sock, chatId, msg);
     return;
@@ -2003,15 +2053,14 @@ async function handleIncomingMessage(sock, msg) {
   if (await handleLunarShopCommands(sock, chatId, msg, senderJid, text)) return;
 
   if (text === ".مود النقابة" || text === ".مود الاساسي" || text === ".مود الأساسي" || text === ".مود") {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!isStrictAdmin) { await reactWithEmoji(sock, chatId, msg, '❌'); return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); }
     if (text === ".مود النقابة") { applyAuthorizedMode('guild', chatId); return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود النقابة🌙*" }, msg); }
     if (text === ".مود الاساسي" || text === ".مود الأساسي") { applyAuthorizedMode('basic', chatId); return void await safeSend(sock, chatId, { text: "*🌙تم تفعيل مود الاساسي🌙*" }, msg); }
     return void await safeSend(sock, chatId, { text: '*🌙اكتب .مود اسم مثلا: .مود النقابة🌙*' }, msg);
   }
 
   if (text === ".تست") {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
-    await reactWithEmoji(sock, chatId, msg, '🌙');
+    if (!(await requireModeratorCommand(sock, chatId, msg, '🌙'))) return;
     await safeSend(sock, chatId, { text: '_*🌙Lunar Connected🌙*_' }, msg);
     const picked = pickWeightedTstVideoBuffer(chatId);
     if (picked?.buf) await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
@@ -2022,15 +2071,19 @@ async function handleIncomingMessage(sock, msg) {
   if (!text.startsWith(".") && await checkAndHandleGameWinner(sock, chatId, msg, senderJid, text, isFromMe)) return;
   if (senderJid) recordDailyStreakMessage(senderJid);
 
-  if (text === '.قفل') { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); await setGroupAnnouncementMode(sock, chatId, true); return void await safeSend(sock, chatId, { text: '*🌙تم قفل الشات للاعضاء🌙*' }, msg); }
-  if (text === '.فتح') { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); await setGroupAnnouncementMode(sock, chatId, false); return void await safeSend(sock, chatId, { text: '*🌙تم فتح الشات للكل🌙*' }, msg); }
+  if (text === '.قفل') { if (!(await requireModeratorCommand(sock, chatId, msg))) return; await setGroupAnnouncementMode(sock, chatId, true); return void await safeSend(sock, chatId, { text: '*🌙تم قفل الشات للاعضاء🌙*' }, msg); }
+  if (text === '.فتح') { if (!(await requireModeratorCommand(sock, chatId, msg))) return; await setGroupAnnouncementMode(sock, chatId, false); return void await safeSend(sock, chatId, { text: '*🌙تم فتح الشات للكل🌙*' }, msg); }
 
   if (activeGames.has(chatId)) {
     const game = activeGames.get(chatId);
-    if (canPlayGamesInChat(chatId, msg, isFromMe, sock) && (!game.onlyAdmin || isStrictAdmin)) {
+    if (canPlayGamesInChat(chatId, msg, isFromMe, sock) && (!game.onlyAdmin || isAdminOrMod)) {
       if (hasExhaustedAttempts(game, senderJid)) return;
       if (text === game.answer || normalizeGameText(text) === normalizeGameText(game.answer)) {
         await reactWithEmoji(sock, chatId, msg, '✅'); activeGames.delete(chatId);
+        if (game.isHeartEventRound) {
+          await promptHeartEventEliminationAfterWin(sock, chatId, senderJid, game.answer, game.label || 'لعبة', msg);
+          return;
+        }
         if (shouldCountWinForSender(chatId, msg, isFromMe, sock)) {
           awardLunarCoinsToWinner(senderJid, 5);
           return void await safeSend(sock, chatId, { text: buildGameWinMessage(senderJid, game.answer, game.label || 'لعبة'), mentions: [senderJid] }, msg);
@@ -2044,7 +2097,7 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (!text.startsWith(".") && text !== "1" && text !== "2" && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
-    if (!isStrictAdmin) { closeSwitchSession(chatId, senderJid); return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); }
+    if (!isAdminOrMod) { closeSwitchSession(chatId, senderJid); await reactWithEmoji(sock, chatId, msg, '❌'); return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg); }
     const aiReply = await generateLunarAiReply(text.replace(/@[^\s]+/g, "").trim() || text.trim(), senderJid, chatId);
     return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
   }
@@ -2058,14 +2111,14 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text === ".سويتش" || text.startsWith(".سويتش ")) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     if (getActiveSwitchSession(chatId, senderJid)?.active) { closeSwitchSession(chatId, senderJid); return void await safeSend(sock, chatId, { text: "*🌙تم الرجوع لمود البوت🌙*" }, msg); }
     openSwitchSession(chatId, senderJid);
     return void await safeSend(sock, chatId, { text: "_*🌙تم التبديل لمود Lunar-AI🌙*_" }, msg);
   }
 
   if (text === '.منشن' || text.startsWith('.منشن ')) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     if (!chatId.endsWith('@g.us')) return;
     const meta = await getCachedGroupMetadata(sock, chatId);
     const memberJids = (meta?.participants || []).map((p) => p.id).filter(Boolean);
@@ -2121,7 +2174,7 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text === '.صورة بوت') {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const quotedImg = getQuotedImageMessage(msg);
     if (!quotedImg) return void await safeSend(sock, chatId, { text: '*🌙اعمل ريبلاي على صورة واكتب .صورة بوت🌙*' }, msg);
     const stream = await downloadContentFromMessage(quotedImg, 'image');
@@ -2131,7 +2184,7 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text.startsWith('.لقب')) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const titleVal = extractCommandArgsWithoutMentions(text, '.لقب');
     if (!titleVal) return void await safeSend(sock, chatId, { text: '*يرجى كتابة اللقب المطلوب*' }, msg);
     const targetJid = getMentionedJids(msg)[0] || senderJid;
@@ -2140,7 +2193,7 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text.startsWith('.رتبة')) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const rankVal = extractCommandArgsWithoutMentions(text, '.رتبة');
     if (!rankVal) return void await safeSend(sock, chatId, { text: '*يرجى كتابة الرتبة المطلوبة*' }, msg);
     const targetJid = getMentionedJids(msg)[0] || senderJid;
@@ -2149,7 +2202,7 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text.startsWith('.فلوس')) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const mentioned = getMentionedJids(msg);
     const rawVal = extractCommandArgsWithoutMentions(text, '.فلوس');
     const targetJid = mentioned[0] || senderJid;
@@ -2162,8 +2215,8 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم حفظ ${amount.toString()}🌙*` }, msg);
   }
 
-  if (text.startsWith('.خصم') && !text.startsWith('.خصم انذار')) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+  if (text.startsWith('.خصم') && !text.startsWith('.خصم انذار') && !text.startsWith('.خصم قلب') && !text.startsWith('.خصم لقب')) {
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const mentioned = getMentionedJids(msg);
     const amount = parsePositiveBigInt(extractCommandArgsWithoutMentions(text, '.خصم'));
     if (!amount) return void await safeSend(sock, chatId, { text: '*🌙يرجى كتابة رقم صحيح🌙*' }, msg);
@@ -2177,7 +2230,7 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text.startsWith('.طرد')) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const argsText = text.slice('.طرد').trim();
     if (argsText === 'الكل' || argsText === '@الكل') { await kickAllExceptAdminsAndBot(sock, chatId); return void await safeSend(sock, chatId, { text: '*🌙تم طرد الكل🌙*' }, msg); }
     const mentioned = getMentionedJids(msg);
@@ -2188,21 +2241,36 @@ async function handleIncomingMessage(sock, msg) {
   }
 
   if (text === '.حظر' || text.startsWith('.حظر ')) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const mentioned = getMentionedJids(msg);
     if (mentioned.length) { setUserBannedFromGames(chatId, mentioned[0], true); return void await safeSend(sock, chatId, { text: `*🌙تم حظر @${normalizeId(mentioned[0])} من الالعاب🌙*`, mentions: [mentioned[0]] }, msg); }
     setGamesBanned(chatId, true); return void await safeSend(sock, chatId, { text: '*🌙تم حظر الالعاب🌙*' }, msg);
   }
 
   if (text === '.فك' || text.startsWith('.فك ')) {
-    if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg);
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
     const mentioned = getMentionedJids(msg);
     if (mentioned.length) { setUserBannedFromGames(chatId, mentioned[0], false); return void await safeSend(sock, chatId, { text: `*🌙تم فك حظر الالعاب عن @${normalizeId(mentioned[0])}🌙*`, mentions: [mentioned[0]] }, msg); }
     setGamesBanned(chatId, false); return void await safeSend(sock, chatId, { text: '*🌙تم فتح الالعاب🌙*' }, msg);
   }
 
-  if (text.startsWith('.اشراف')) { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); const m = getMentionedJids(msg); if (m[0]) await updateGroupAdminRole(sock, chatId, m[0], 'promote'); return void await safeSend(sock, chatId, { text: '*🌙تم الاشراف🌙*' }, msg); }
-  if (text.startsWith('.تنزيل')) { if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: OWNER_ONLY_MESSAGE }, msg); const m = getMentionedJids(msg); if (m[0]) await updateGroupAdminRole(sock, chatId, m[0], 'demote'); return void await safeSend(sock, chatId, { text: '*🌙تم التنزيل🌙*' }, msg); }
+  if (text.startsWith('.اشراف')) {
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
+    const m = getMentionedJids(msg);
+    if (!m[0]) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
+    setBotGroupModerator(chatId, m[0], true);
+    await updateGroupAdminRole(sock, chatId, m[0], 'promote');
+    return void await safeSend(sock, chatId, { text: '*🌙تم الاشراف🌙*' }, msg);
+  }
+
+  if (text.startsWith('.تنزيل')) {
+    if (!(await requireModeratorCommand(sock, chatId, msg))) return;
+    const m = getMentionedJids(msg);
+    if (!m[0]) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
+    setBotGroupModerator(chatId, m[0], false);
+    await updateGroupAdminRole(sock, chatId, m[0], 'demote');
+    return void await safeSend(sock, chatId, { text: '*🌙تم التنزيل🌙*' }, msg);
+  }
 
   if (text === '.تفكيك') {
     if (!canPlayGamesInChat(chatId, msg, isFromMe, sock)) return void await safeSend(sock, chatId, { text: GAMES_BANNED_MESSAGE }, msg);
