@@ -1936,12 +1936,16 @@ async function handleIncomingMessage(sock, msg) {
   const isAdminOrMod = await canUseAdminCommands(sock, chatId, msg);
 
   console.log("[MSG]", {
-    fromMe: isFromMe,
-    chatId,
-    mode: getStrictConfiguredMode(chatId),
-    isStrictAdmin,
-    text
-  });
+  fromMe: isFromMe,
+  chatId,
+  mode: getStrictConfiguredMode(chatId),
+  isStrictAdmin,
+  senderJid,
+  participant: msg?.key?.participant || null,
+  participantLid: msg?.key?.participantLid || null,
+  participantPn: msg?.key?.participantPn || null,
+  text
+});
 
   if (isAntiLinkEnabled(chatId) && !isAdminOrMod && containsLinkInText(text)) {
     try { await sock.sendMessage(chatId, { delete: { remoteJid: msg.key.remoteJid || chatId, fromMe: Boolean(msg.key.fromMe), id: msg.key.id, ...(msg.key.participant ? { participant: msg.key.participant } : {}) } }); } catch (_) {}
