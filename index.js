@@ -2088,11 +2088,35 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: '*🌙اكتب .مود اسم مثلا: .مود النقابة🌙*' }, msg);
   }
 
-  if (text === ".تست") {
+    if (text === ".تست" || text.startsWith(".تست ")) {
     if (!(await requireModeratorCommand(sock, chatId, msg, '🌙'))) return;
+
+    const orderedNames = getOrderedTstVideoNames();
+    const totalVideos = orderedNames.length;
+    const rawArg = text.slice(".تست".length).trim();
+
+    if (!rawArg) {
+      return void await safeSend(sock, chatId, {
+        text: `*🌙اكتب رقم بعد الامر متوفر ${totalVideos}🌙*\n*🌙مثل: .تست 1🌙*`
+      }, msg);
+    }
+
+    const normalizedNum = Number(normalizeDigits(rawArg));
+    if (!Number.isInteger(normalizedNum) || normalizedNum < 1 || normalizedNum > totalVideos) {
+      return void await safeSend(sock, chatId, {
+        text: `*🌙اكتب رقم بعد الامر متوفر ${totalVideos}🌙*\n*🌙مثل: .تست 1🌙*`
+      }, msg);
+    }
+
     await safeSend(sock, chatId, { text: '_*🌙Lunar Connected🌙*_' }, msg);
-    const picked = pickWeightedTstVideoBuffer(chatId);
-    if (picked?.buf) await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
+    const picked = pickOrderedTstVideoByIndex(normalizedNum);
+    if (picked?.buf) {
+      await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg);
+    } else {
+      await safeSend(sock, chatId, {
+        text: `*🌙الفيديو رقم ${normalizedNum} غير متوفر حالياً في المجلد🌙*`
+      }, msg);
+    }
     return;
   }
 
