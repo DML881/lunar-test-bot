@@ -47,7 +47,7 @@ const { execFile } = require('child_process');
 // =               اعدادات الصلاحيات والملفات          =
 // =====================================================
 const FOUNDER_ID = '201002707721';
-const FOUNDER_ONLY_MESSAGE = '*⚠️هذا الامر للمؤسس فقط⚠️*';
+const OWNER_ONLY_MESSAGE = '*⚠️هذا الامر للمؤسس فقط⚠️*';
 
 const FOUNDER_IDENTIFIERS = new Set([
   '201002707721',
