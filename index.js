@@ -3682,12 +3682,12 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: `*🌙تم خصم ${amount.toString()} من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
   }
 
-  if (text.startsWith('.انذار')) {
+    if (text.startsWith('.انذار')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '⚠️');
     const mentioned = getMentionedJids(msg);
-    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
-    const targetJid = mentioned[0];
+    const rawArg = extractCommandArgsWithoutMentions(text, '.انذار');
+    const targetJid = mentioned.length > 0 ? mentioned[0] : senderJid;
     const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
     const targetProfile = getUserProfile(targetJid);
 
@@ -3697,21 +3697,73 @@ async function handleIncomingMessage(sock, msg) {
       return void await safeSend(sock, chatId, { text: '*🌙تم حمايتك من الانذار🌙*', mentions: [targetJid] }, msg);
     }
 
-    targetProfile.warnings.push(Date.now());
+    if (isInfinitySymbol(rawArg)) {
+      targetProfile.infiniteWarnings = true;
+      savePersistentData();
+      return void await safeSend(
+        sock,
+        chatId,
+        mentioned.length > 0
+          ? { text: `*🌙تم اعطاء ∞ انذار ل @${targetTag}🌙*`, mentions: [targetJid] }
+          : { text: '*🌙تم اعطاء ∞ انذار لك🌙*' },
+        msg
+      );
+    }
+
+    const count = Number(parsePositiveBigInt(rawArg) || 1n);
+    targetProfile.infiniteWarnings = false;
+    const now = Date.now();
+    for (let i = 0; i < count; i++) targetProfile.warnings.push(now);
     savePersistentData();
-    return void await safeSend(sock, chatId, { text: `*🌙تم اعطاء انذار ل @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+
+    return void await safeSend(
+      sock,
+      chatId,
+      mentioned.length > 0
+        ? { text: `*🌙تم اعطاء ${count} انذار ل @${targetTag}🌙*`, mentions: [targetJid] }
+        : { text: `*🌙تم اعطاء ${count} انذار لك🌙*` },
+      msg
+    );
   }
 
   if (text.startsWith('.خصم انذار')) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '📛');
     const mentioned = getMentionedJids(msg);
-    if (!mentioned.length) return void await safeSend(sock, chatId, { text: '*يرجى منشن الشخص المطلوب*' }, msg);
-    const targetJid = mentioned[0];
+    const rawArg = extractCommandArgsWithoutMentions(text, '.خصم انذار');
+    const targetJid = mentioned.length > 0 ? mentioned[0] : senderJid;
     const targetTag = normalizeId(targetJid) || targetJid.split('@')[0];
     const p = getUserProfile(targetJid);
-    if (p.warnings.length > 0) { p.warnings.pop(); savePersistentData(); }
-    return void await safeSend(sock, chatId, { text: `*🌙تم خصم انذار من @${targetTag}🌙*`, mentions: [targetJid] }, msg);
+
+    if (isInfinitySymbol(rawArg)) {
+      p.infiniteWarnings = false;
+      p.warnings = [];
+      savePersistentData();
+      return void await safeSend(
+        sock,
+        chatId,
+        mentioned.length > 0
+          ? { text: `*🌙تم تصفير انذارات @${targetTag}🌙*`, mentions: [targetJid] }
+          : { text: '*🌙تم تصفير انذاراتك🌙*' },
+        msg
+      );
+    }
+
+    const count = Number(parsePositiveBigInt(rawArg) || 1n);
+    p.infiniteWarnings = false;
+    for (let i = 0; i < count && p.warnings.length > 0; i++) {
+      p.warnings.pop();
+    }
+    savePersistentData();
+
+    return void await safeSend(
+      sock,
+      chatId,
+      mentioned.length > 0
+        ? { text: `*🌙تم خصم ${count} انذار من @${targetTag}🌙*`, mentions: [targetJid] }
+        : { text: `*🌙تم خصم ${count} انذار منك🌙*` },
+      msg
+    );
   }
 
   if (text.startsWith('.طرد')) {
