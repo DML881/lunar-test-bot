@@ -55,7 +55,6 @@ const BLOCKED_VIDEO_NAMES = new Set(['test_circle.mp4']);
 const MAX_TST_VIDEO_BYTES = 8 * 1024 * 1024;
 
 const TST_VIDEO_NAMES = [
-  'ss.mp4', 'ss2.mp4', 'ss3.mp4',
   'AB.mp4', 'AK.mp4', 'AK2.mp4', 'AS.mp4', 'B1.mp4', 'B2.mp4', 'B3.mp4',
   'BAKA.mp4', 'bllk.mp4', 'bllk2.mp4', 'bllk3.mp4', 'CNE.mp4', 'DM.mp4', 'DMC.mp4',
   'DMDMS.mp4', 'DMK.mp4', 'dmslayer.mp4', 'DMTJ.mp4', 'Fairy.mp4', 'GF.mp4',
