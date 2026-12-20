@@ -1,12 +1,14 @@
 const {
   FOUNDER_IDENTIFIERS,
-  STRICT_ADMIN_NUMBERS,
   OWNER_IDS,
+  STRICT_ADMIN_NUMBERS,
   ADMIN_NUMBERS
 } = require('./config');
-const { normalizeId } = require('./store');
 
-const knownAdminIds = new Set();
+function normalizeId(jid) {
+  if (!jid) return '';
+  return String(jid).split(':')[0].split('@')[0].replace(/[^0-9]/g, '');
+}
 
 function getSenderCandidates(msg, sock) {
   const raw = [
@@ -35,22 +37,13 @@ function getPrimarySenderJid(msg) {
   );
 }
 
-function isFounderSender(sock, msg) {
-  for (const id of getSenderCandidates(msg, sock)) {
-    const num = normalizeId(id);
-    if (FOUNDER_IDENTIFIERS.has(num) || FOUNDER_IDENTIFIERS.has(String(id || '').trim())) {
-      return true;
-    }
-  }
-  return false;
-}
-
 function getAuthState(sock, msg) {
   const isFromMe = Boolean(msg?.key?.fromMe);
+  const candidates = getSenderCandidates(msg, sock);
   let isFromOwner = false;
   let isFromAdmin = false;
 
-  for (const id of getSenderCandidates(msg, sock)) {
+  for (const id of candidates) {
     const num = normalizeId(id);
     if (!num) continue;
     if (FOUNDER_IDENTIFIERS.has(num) || OWNER_IDS.has(num)) isFromOwner = true;
@@ -58,20 +51,6 @@ function getAuthState(sock, msg) {
   }
 
   return { isFromMe, isFromOwner, isFromAdmin, ok: Boolean(isFromOwner || isFromAdmin) };
-}
-
-function registerAdminIfMatched(msg, sock) {
-  const st = getAuthState(sock, msg);
-  if (!st.ok) return;
-  for (const jid of getSenderCandidates(msg, sock)) {
-    const num = normalizeId(jid);
-    if (num && STRICT_ADMIN_NUMBERS.has(num)) knownAdminIds.add(num);
-  }
-}
-
-function isPrimaryAdmin(msg, sock) {
-  registerAdminIfMatched(msg, sock);
-  return getAuthState(sock, msg).ok;
 }
 
 function unwrapMessage(m) {
@@ -100,22 +79,6 @@ function getQuotedMessageObject(msg) {
   return unwrapMessage(getContextInfo(msg)?.quotedMessage) || null;
 }
 
-function getQuotedAudioMessage(msg) {
-  return getQuotedMessageObject(msg)?.audioMessage || null;
-}
-
-function getQuotedTextFromMessage(msg) {
-  const q = getQuotedMessageObject(msg);
-  if (!q) return '';
-  return (
-    q.conversation ||
-    q.extendedTextMessage?.text ||
-    q.imageMessage?.caption ||
-    q.videoMessage?.caption ||
-    ''
-  ).trim();
-}
-
 function getMentionedJids(msg) {
   const ctx = getContextInfo(msg);
   return Array.isArray(ctx?.mentionedJid) && ctx.mentionedJid.length > 0 ? ctx.mentionedJid : [];
@@ -125,35 +88,29 @@ function getQuotedImageMessage(msg) {
   return unwrapMessage(getContextInfo(msg)?.quotedMessage)?.imageMessage || null;
 }
 
-function isAuthorizedMod(chatId, msg, sock) {
-  return isPrimaryAdmin(msg, sock);
+function isFounder(msg, sock) {
+  return getAuthState(sock, msg).isFromOwner;
 }
 
-async function isStrictThreeAdmin(sock, chatId, msg) {
-  const st = getAuthState(sock, msg);
-  if (st.ok) {
-    registerAdminIfMatched(msg, sock);
-    return true;
-  }
-  return false;
+function isAuthorizedMod(chatId, msg, sock) {
+  return getAuthState(sock, msg).ok;
+}
+
+function isStrictThreeAdmin(sock, chatId, msg) {
+  const targetMsg = msg || chatId;
+  const targetSock = msg ? sock : chatId;
+  return getAuthState(targetSock, targetMsg).ok;
 }
 
 module.exports = {
-  knownAdminIds,
-  getSenderCandidates,
   getPrimarySenderJid,
-  isFounderSender,
   getAuthState,
-  registerAdminIfMatched,
-  isPrimaryAdmin,
   unwrapMessage,
-  getContextInfo,
   getQuotedStanzaId,
   getQuotedMessageObject,
-  getQuotedAudioMessage,
-  getQuotedTextFromMessage,
   getMentionedJids,
   getQuotedImageMessage,
+  isFounder,
   isAuthorizedMod,
   isStrictThreeAdmin
 };
