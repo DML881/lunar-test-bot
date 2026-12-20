@@ -43,9 +43,7 @@ const {
   DisconnectReason,
   fetchLatestBaileysVersion,
   Browsers,
-  downloadContentFromMessage,
-  generateWAMessageFromContent,
-  proto
+  downloadContentFromMessage
 } = require('@whiskeysockets/baileys');
 
 const {
@@ -298,81 +296,6 @@ async function safeSend(sock, jid, content, quoted) {
   }
 }
 
-async function sendLunarButtons(sock, chatId, quoted, bodyText, buttons) {
-  const nativeButtons = buttons.map((b, idx) => {
-    let displayText = `زر ${idx + 1}`;
-    let id = `btn_${idx + 1}`;
-    try {
-      const parsed = JSON.parse(b.buttonParamsJson || '{}');
-      if (parsed.display_text) displayText = String(parsed.display_text);
-      if (parsed.id) id = String(parsed.id);
-    } catch (_) {}
-    return {
-      name: b.name || 'quick_reply',
-      buttonParamsJson: JSON.stringify({ display_text: displayText, id })
-    };
-  });
-
-  try {
-    const msgContent = {
-      viewOnceMessage: {
-        message: {
-          messageContextInfo: {
-            deviceListMetadata: {},
-            deviceListMetadataVersion: 2
-          },
-          interactiveMessage: proto.Message.InteractiveMessage.create({
-            body: proto.Message.InteractiveMessage.Body.create({ text: bodyText }),
-            footer: proto.Message.InteractiveMessage.Footer.create({ text: 'LUNAR' }),
-            nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
-              buttons: nativeButtons
-            })
-          })
-        }
-      }
-    };
-
-    const waMsg = generateWAMessageFromContent(chatId, msgContent, {
-      userJid: sock.user?.id || chatId,
-      ...(quoted ? { quoted } : {})
-    });
-
-    const additionalNodes = [
-      {
-        tag: 'biz',
-        attrs: {},
-        content: [
-          {
-            tag: 'interactive',
-            attrs: { type: 'native_flow', v: '1' },
-            content: [{ tag: 'native_flow', attrs: { v: '9', name: 'quick_reply' } }]
-          }
-        ]
-      }
-    ];
-
-    await sock.relayMessage(chatId, waMsg.message, {
-      messageId: waMsg.key.id,
-      additionalNodes
-    });
-
-    rememberBotMsgId(waMsg.key.id);
-    return waMsg;
-  } catch (err) {
-    console.log('RELAY_BTN_ERR:', err?.message || err);
-  }
-
-  const fallbackLines = nativeButtons.map((b, i) => {
-    try {
-      const parsed = JSON.parse(b.buttonParamsJson || '{}');
-      return `${i + 1}. ${parsed.display_text || 'زر'}`;
-    } catch (_) {
-      return `${i + 1}. زر`;
-    }
-  });
-  return safeSend(sock, chatId, { text: `${bodyText}\n${fallbackLines.join('\n')}` }, quoted);
-}
-
 function scheduleReconnect(delayMs = 3500) {
   if (reconnectTimer) clearTimeout(reconnectTimer);
   isStarting = false;
@@ -464,17 +387,6 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: '*🌙تم ايقاف البوت🌙*' }, msg);
   }
   if (isChatMuted(chatId)) return;
-
-    if (text === '.تجربة') {
-    const oneButton = [
-      {
-        name: 'quick_reply',
-        buttonParamsJson: JSON.stringify({ display_text: 'تجربة 1', id: 'exp_1' })
-      }
-    ];
-    await sendLunarButtons(sock, chatId, msg, '*🌙اختبار زر واحد🌙*', oneButton);
-    return;
-  }
 
   if (await handleHeartsEventCommand({
     sock, chatId, msg, text, senderJid, isAdmin: isStrictAdmin,
