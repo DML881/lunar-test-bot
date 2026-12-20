@@ -50,10 +50,12 @@ const MEDIA_TEMP_DIR = path.join(BASE_DIR, 'temp_songs');
 const DELETED_LOG_FILE = path.join(BASE_DIR, 'deleted_messages.json');
 
 const PRIMARY_VIDEO_NAMES = new Set(['ss.mp4', 'ss2.mp4', 'ss3.mp4']);
+const TST_PRIMARY_VIDEOS = ['ss.mp4', 'ss2.mp4', 'ss3.mp4'];
 const BLOCKED_VIDEO_NAMES = new Set(['test_circle.mp4']);
 const MAX_TST_VIDEO_BYTES = 8 * 1024 * 1024;
 
 const TST_VIDEO_NAMES = [
+  'ss.mp4', 'ss2.mp4', 'ss3.mp4',
   'AB.mp4', 'AK.mp4', 'AK2.mp4', 'AS.mp4', 'B1.mp4', 'B2.mp4', 'B3.mp4',
   'BAKA.mp4', 'bllk.mp4', 'bllk2.mp4', 'bllk3.mp4', 'CNE.mp4', 'DM.mp4', 'DMC.mp4',
   'DMDMS.mp4', 'DMK.mp4', 'dmslayer.mp4', 'DMTJ.mp4', 'Fairy.mp4', 'GF.mp4',
@@ -65,7 +67,7 @@ const TST_VIDEO_NAMES = [
   'SK.mp4', 'SKJ.mp4', 'SKK.mp4', 'SKKK.mp4', 'SKKKK.mp4', 'SKKKKK.mp4',
   'SMN.mp4', 'SN.mp4', 'Ss.mp4', 'Ss2.mp4', 'Ss3.mp4', 'Sukunaedit.mp4',
   'Sukunaedit2.mp4', 'TJ.mp4', 'tokitoslayer.mp4', 'TYJJK.mp4', 'YA.mp4',
-  'YE.mp4', 'YOGJ.mp4', 'ZN.mp4'
+  'YE.mp4', 'YOGJ.mp4', 'ZN.mp4', 'TML.mp4'
 ];
 
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000;
@@ -167,6 +169,7 @@ module.exports = {
   MEDIA_TEMP_DIR,
   DELETED_LOG_FILE,
   PRIMARY_VIDEO_NAMES,
+  TST_PRIMARY_VIDEOS,
   BLOCKED_VIDEO_NAMES,
   MAX_TST_VIDEO_BYTES,
   TST_VIDEO_NAMES,
