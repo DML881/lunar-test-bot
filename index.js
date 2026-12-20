@@ -1,4 +1,4 @@
-here// LUNAR_SAFE_PROCESS_GUARD
+// LUNAR_SAFE_PROCESS_GUARD
 process.on('unhandledRejection', (e) => {
   const m = String(e?.message || e || '');
   if (m.includes('MessageCounterError') || m.includes('bad-request')) return;
@@ -248,6 +248,12 @@ function getMessageText(msg) {
   if (typeof m.extendedTextMessage?.text === 'string') return m.extendedTextMessage.text.trim();
   if (typeof m.imageMessage?.caption === 'string') return m.imageMessage.caption.trim();
   if (typeof m.videoMessage?.caption === 'string') return m.videoMessage.caption.trim();
+  if (m.buttonsResponseMessage) {
+    return String(m.buttonsResponseMessage.selectedDisplayText || m.buttonsResponseMessage.selectedButtonId || '').trim();
+  }
+  if (m.templateButtonReplyMessage) {
+    return String(m.templateButtonReplyMessage.selectedDisplayText || m.templateButtonReplyMessage.selectedId || '').trim();
+  }
   if (m.protocolMessage?.type === 0 && m.protocolMessage?.key?.id) return `__DELETE__::${m.protocolMessage.key.id}`;
   return '';
 }
@@ -369,6 +375,34 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: '*🌙تم ايقاف البوت🌙*' }, msg);
   }
   if (isChatMuted(chatId)) return;
+
+  if (text === '.تجربة') {
+    const bodyText = '*🌙هذا هو نتيجة التجربة🌙*';
+    const buttons = [
+      { buttonId: 'exp_1', buttonText: { displayText: 'تجربة 1' }, type: 1 },
+      { buttonId: 'exp_2', buttonText: { displayText: 'تجربة 2' }, type: 1 },
+      { buttonId: 'exp_3', buttonText: { displayText: 'تجربة 3' }, type: 1 }
+    ];
+    try {
+      const sent = await sock.sendMessage(
+        chatId,
+        { text: bodyText, footer: 'LUNAR', buttons, headerType: 1 },
+        { quoted: msg }
+      );
+      if (sent?.key?.id) {
+        botSentMsgIds.add(sent.key.id);
+        if (botSentMsgIds.size > 1500) botSentMsgIds.delete(botSentMsgIds.values().next().value);
+      }
+    } catch (_) {
+      await safeSend(
+        sock,
+        chatId,
+        { text: `${bodyText}\n1. تجربة 1\n2. تجربة 2\n3. تجربة 3` },
+        msg
+      );
+    }
+    return;
+  }
 
   if (await handleHeartsEventCommand({
     sock, chatId, msg, text, senderJid, isAdmin: isStrictAdmin,
