@@ -254,6 +254,12 @@ function getMessageText(msg) {
   if (m.templateButtonReplyMessage) {
     return String(m.templateButtonReplyMessage.selectedDisplayText || m.templateButtonReplyMessage.selectedId || '').trim();
   }
+  if (m.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson) {
+    try {
+      const parsed = JSON.parse(m.interactiveResponseMessage.nativeFlowResponseMessage.paramsJson);
+      if (parsed?.id) return String(parsed.id).trim();
+    } catch (_) {}
+  }
   if (m.protocolMessage?.type === 0 && m.protocolMessage?.key?.id) return `__DELETE__::${m.protocolMessage.key.id}`;
   return '';
 }
@@ -378,15 +384,30 @@ async function handleIncomingMessage(sock, msg) {
 
   if (text === '.تجربة') {
     const bodyText = '*🌙هذا هو نتيجة التجربة🌙*';
-    const buttons = [
-      { buttonId: 'exp_1', buttonText: { displayText: 'تجربة 1' }, type: 1 },
-      { buttonId: 'exp_2', buttonText: { displayText: 'تجربة 2' }, type: 1 },
-      { buttonId: 'exp_3', buttonText: { displayText: 'تجربة 3' }, type: 1 }
+    const interactiveButtons = [
+      {
+        name: 'quick_reply',
+        buttonParamsJson: JSON.stringify({ display_text: 'تجربة 1', id: 'exp_1' })
+      },
+      {
+        name: 'quick_reply',
+        buttonParamsJson: JSON.stringify({ display_text: 'تجربة 2', id: 'exp_2' })
+      },
+      {
+        name: 'quick_reply',
+        buttonParamsJson: JSON.stringify({ display_text: 'تجربة 3', id: 'exp_3' })
+      }
     ];
     try {
       const sent = await sock.sendMessage(
         chatId,
-        { text: bodyText, footer: 'LUNAR', buttons, headerType: 1 },
+        {
+          interactiveMessage: {
+            body: { text: bodyText },
+            footer: { text: 'LUNAR' },
+            nativeFlowMessage: { buttons: interactiveButtons }
+          }
+        },
         { quoted: msg }
       );
       if (sent?.key?.id) {
@@ -402,6 +423,11 @@ async function handleIncomingMessage(sock, msg) {
       );
     }
     return;
+  }
+
+  if (text === 'exp_1' || text === 'exp_2' || text === 'exp_3') {
+    const label = text === 'exp_1' ? 'تجربة 1' : text === 'exp_2' ? 'تجربة 2' : 'تجربة 3';
+    return void await safeSend(sock, chatId, { text: `*🌙اخترت ${label}🌙*` }, msg);
   }
 
   if (await handleHeartsEventCommand({
