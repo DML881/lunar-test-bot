@@ -465,19 +465,15 @@ async function handleIncomingMessage(sock, msg) {
   }
   if (isChatMuted(chatId)) return;
 
-  if (text === '.تجربة') {
-    const buttons = [
-      { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: 'تجربة 1', id: 'exp_1' }) },
-      { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: 'تجربة 2', id: 'exp_2' }) },
-      { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: 'تجربة 3', id: 'exp_3' }) }
+    if (text === '.تجربة') {
+    const oneButton = [
+      {
+        name: 'quick_reply',
+        buttonParamsJson: JSON.stringify({ display_text: 'تجربة 1', id: 'exp_1' })
+      }
     ];
-    await sendLunarButtons(sock, chatId, msg, '*🌙هذا هو نتيجة التجربة🌙*', buttons);
+    await sendLunarButtons(sock, chatId, msg, '*🌙اختبار زر واحد🌙*', oneButton);
     return;
-  }
-
-  if (text === 'exp_1' || text === 'exp_2' || text === 'exp_3') {
-    const label = text === 'exp_1' ? 'تجربة 1' : text === 'exp_2' ? 'تجربة 2' : 'تجربة 3';
-    return void await safeSend(sock, chatId, { text: `*🌙اخترت ${label}🌙*` }, msg);
   }
 
   if (await handleHeartsEventCommand({
