@@ -109,6 +109,7 @@ const DELETED_LOG_FILE = path.join(BASE_DIR, 'deleted_messages.json');
 const PRIMARY_VIDEO_NAMES = new Set(['ss.mp4', 'ss2.mp4', 'ss3.mp4']);
 const BLOCKED_VIDEO_NAMES = new Set(['test_circle.mp4']);
 const MAX_TST_VIDEO_BYTES = 8 * 1024 * 1024;
+const MAX_TST_FALLBACK_BYTES = 25 * 1024 * 1024;
 
 const TST_VIDEO_NAMES = [
   'AB.mp4', 'AK.mp4', 'AK2.mp4', 'AS.mp4', 'B1.mp4', 'B2.mp4', 'B3.mp4',
@@ -122,7 +123,7 @@ const TST_VIDEO_NAMES = [
   'SK.mp4', 'SKJ.mp4', 'SKK.mp4', 'SKKK.mp4', 'SKKKK.mp4', 'SKKKKK.mp4',
   'SMN.mp4', 'SN.mp4', 'Ss.mp4', 'Ss2.mp4', 'Ss3.mp4', 'Sukunaedit.mp4',
   'Sukunaedit2.mp4', 'TJ.mp4', 'tokitoslayer.mp4', 'TYJJK.mp4', 'YA.mp4',
-  'YE.mp4', 'YOGJ.mp4', 'ZN.mp4','TML.mp4'
+  'YE.mp4', 'YOGJ.mp4', 'ZN.mp4', 'TML.mp4'
 ];
 
 // =====================================================
@@ -213,10 +214,10 @@ function getSukunaReplacementBuffer() {
   const folders = getTstFolderCandidates();
   for (const dir of folders) {
     const p1 = path.join(dir, 'Sukunaedit.mp4');
-    const b1 = getValidMediaBuffer(p1, 1024, MAX_TST_VIDEO_BYTES);
+    const b1 = getValidMediaBuffer(p1, 1024, MAX_TST_FALLBACK_BYTES);
     if (b1) return { buf: b1, name: 'Sukunaedit.mp4', folder: dir };
     const p2 = path.join(dir, 'Sukunaedit2.mp4');
-    const b2 = getValidMediaBuffer(p2, 1024, MAX_TST_VIDEO_BYTES);
+    const b2 = getValidMediaBuffer(p2, 1024, MAX_TST_FALLBACK_BYTES);
     if (b2) return { buf: b2, name: 'Sukunaedit2.mp4', folder: dir };
   }
   return null;
@@ -279,7 +280,7 @@ function pickWeightedTstVideoBuffer(chatId = null) {
   if (pool.length > 0) {
     const validPool = [];
     for (const item of pool) {
-      const buf = getValidMediaBuffer(item.filePath, 1024, MAX_TST_VIDEO_BYTES);
+      const buf = getValidMediaBuffer(item.filePath, 1024, MAX_TST_FALLBACK_BYTES);
       if (buf) validPool.push({ ...item, buf });
     }
     if (validPool.length > 0) {
@@ -309,32 +310,25 @@ function pickWeightedTstVideoBuffer(chatId = null) {
 
 function getOrderedTstVideoNames() {
   const baseList = Array.isArray(TST_VIDEO_NAMES) ? TST_VIDEO_NAMES : [];
-  const preferredOrder = ['Ss.mp4', 'Ss2.mp4', 'Ss3.mp4'];
   const ordered = [];
   const seen = new Set();
 
-  for (const name of preferredOrder) {
-    const match = baseList.find((n) => String(n).toLowerCase() === name.toLowerCase()) || name;
-    const key = String(match).toLowerCase();
-    if (!seen.has(key) && !BLOCKED_VIDEO_NAMES.has(key)) {
-      seen.add(key);
-      ordered.push(match);
-    }
-  }
-
   for (const name of baseList) {
-    const key = String(name).toLowerCase();
-    if (!seen.has(key) && !BLOCKED_VIDEO_NAMES.has(key)) {
-      seen.add(key);
-      ordered.push(name);
-    }
+    const cleanName = String(name || '').trim();
+    if (!cleanName) continue;
+    const key = cleanName.toLowerCase();
+    if (seen.has(key) || BLOCKED_VIDEO_NAMES.has(key)) continue;
+    seen.add(key);
+    ordered.push(cleanName);
   }
 
   return ordered;
 }
 
 function findTstVideoFileByName(targetName) {
-  const lowTarget = String(targetName || '').toLowerCase();
+  const lowTarget = String(targetName || '').trim().toLowerCase();
+  if (!lowTarget || BLOCKED_VIDEO_NAMES.has(lowTarget)) return null;
+
   const folders = getTstFolderCandidates().filter((dir) => {
     try {
       return fs.existsSync(dir) && fs.statSync(dir).isDirectory();
@@ -352,8 +346,18 @@ function findTstVideoFileByName(targetName) {
     }
     const matchedEntry = entries.find((entry) => String(entry).toLowerCase() === lowTarget);
     if (!matchedEntry) continue;
+
     const fullPath = path.join(dir, matchedEntry);
-    const buf = getValidMediaBuffer(fullPath, 1024, MAX_TST_VIDEO_BYTES);
+    let buf = getValidMediaBuffer(fullPath, 1024, MAX_TST_VIDEO_BYTES);
+    if (!buf) {
+      try {
+        const st = fs.statSync(fullPath);
+        if (st.isFile() && st.size >= 1024 && st.size <= MAX_TST_FALLBACK_BYTES) {
+          buf = fs.readFileSync(fullPath);
+        }
+      } catch (_) {}
+    }
+
     if (buf) {
       return { buf, name: matchedEntry, folder: dir };
     }
@@ -2011,16 +2015,16 @@ async function handleIncomingMessage(sock, msg) {
   const isAdminOrMod = await canUseAdminCommands(sock, chatId, msg);
 
   console.log("[MSG]", {
-  fromMe: isFromMe,
-  chatId,
-  mode: getStrictConfiguredMode(chatId),
-  isStrictAdmin,
-  senderJid,
-  participant: msg?.key?.participant || null,
-  participantLid: msg?.key?.participantLid || null,
-  participantPn: msg?.key?.participantPn || null,
-  text
-});
+    fromMe: isFromMe,
+    chatId,
+    mode: getStrictConfiguredMode(chatId),
+    isStrictAdmin,
+    senderJid,
+    participant: msg?.key?.participant || null,
+    participantLid: msg?.key?.participantLid || null,
+    participantPn: msg?.key?.participantPn || null,
+    text
+  });
 
   if (isAntiLinkEnabled(chatId) && !isAdminOrMod && containsLinkInText(text)) {
     try { await sock.sendMessage(chatId, { delete: { remoteJid: msg.key.remoteJid || chatId, fromMe: Boolean(msg.key.fromMe), id: msg.key.id, ...(msg.key.participant ? { participant: msg.key.participant } : {}) } }); } catch (_) {}
@@ -2160,7 +2164,7 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: '*🌙اكتب .مود اسم مثلا: .مود النقابة🌙*' }, msg);
   }
 
-    if (text === ".تست" || text.startsWith(".تست ")) {
+  if (text === ".تست" || text.startsWith(".تست ")) {
     if (!(await requireModeratorCommand(sock, chatId, msg, '🌙'))) return;
 
     const orderedNames = getOrderedTstVideoNames();
