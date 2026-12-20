@@ -1,4 +1,4 @@
-hereconst fs = require('fs');
+const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 
@@ -21,7 +21,11 @@ const MAX_TST_VIDEO_BYTES = Number(config.MAX_TST_VIDEO_BYTES) || (25 * 1024 * 1
 
 const BLOCKED_VIDEO_NAMES = config.BLOCKED_VIDEO_NAMES instanceof Set
   ? config.BLOCKED_VIDEO_NAMES
-  : new Set(Array.isArray(config.BLOCKED_VIDEO_NAMES) ? config.BLOCKED_VIDEO_NAMES.map((x) => String(x).toLowerCase()) : []);
+  : new Set(
+      Array.isArray(config.BLOCKED_VIDEO_NAMES)
+        ? config.BLOCKED_VIDEO_NAMES.map((x) => String(x).toLowerCase())
+        : []
+    );
 
 const TST_PRIMARY_VIDEOS = Array.isArray(config.TST_PRIMARY_VIDEOS) && config.TST_PRIMARY_VIDEOS.length
   ? config.TST_PRIMARY_VIDEOS
@@ -31,7 +35,6 @@ const PRIMARY_VIDEO_NAMES = config.PRIMARY_VIDEO_NAMES instanceof Set
   ? config.PRIMARY_VIDEO_NAMES
   : new Set(TST_PRIMARY_VIDEOS.map((x) => String(x).toLowerCase()));
 
-// القائمة المرتبة لـ .تست 1 .. .تست 76 (بداية AB.mp4 ونهاية TML.mp4)
 const TST_ORDERED_VIDEOS = [
   'AB.mp4', 'AK.mp4', 'AK2.mp4', 'AS.mp4', 'B1.mp4', 'B2.mp4', 'B3.mp4', 'BAKA.mp4',
   'CNE.mp4', 'DM.mp4', 'DMC.mp4', 'DMDMS.mp4', 'DMK.mp4', 'DMTJ.mp4', 'Fairy.mp4', 'GF.mp4',
@@ -134,6 +137,45 @@ function getTstVideo(indexOrUndefined, chatId) {
   return pickTstVideoByIndex(indexOrUndefined, chatId);
 }
 
+function pickTstVideoByIndexOrDefault(idx, chatId) {
+  if (idx !== undefined && idx !== null && idx !== '') {
+    return pickTstVideoByIndex(idx, chatId);
+  }
+  return pickRandomPrimaryVideo(chatId);
+}
+
+function getStrictMoonBuffer() {
+  const candidates = [
+    path.join(AVATARS_DIR, 'moon.jpg'),
+    path.join(AVATARS_DIR, 'moon.png'),
+    path.join(AVATARS_DIR, 'lunar.jpg'),
+    path.join(AVATARS_DIR, 'lunar.png'),
+    path.join(MEDIA_TEMP_DIR, 'moon.jpg'),
+    path.join(BASE_DIR, 'moon.jpg'),
+    path.join(BASE_DIR, 'moon.png')
+  ];
+
+  for (const p of candidates) {
+    const buf = getValidMediaBuffer(p, 100, MAX_TST_VIDEO_BYTES);
+    if (buf) return buf;
+  }
+
+  try {
+    for (const dir of [AVATARS_DIR, MEDIA_TEMP_DIR, BASE_DIR]) {
+      if (!dir || !fs.existsSync(dir)) continue;
+      const hit = fs.readdirSync(dir).find((f) => /^(moon|lunar).*\.(jpe?g|png|webp)$/i.test(f));
+      if (hit) {
+        const buf = getValidMediaBuffer(path.join(dir, hit), 100, MAX_TST_VIDEO_BYTES);
+        if (buf) return buf;
+      }
+    }
+  } catch {
+    // تجاهل خطأ القراءة
+  }
+
+  return null;
+}
+
 module.exports = {
   AVATARS_DIR,
   MEDIA_TEMP_DIR,
@@ -146,6 +188,8 @@ module.exports = {
   pickRandomPrimaryVideo,
   pickTstVideoByIndex,
   getTstVideo,
+  pickTstVideoByIndexOrDefault,
+  getStrictMoonBuffer,
   getStrictConfiguredMode: store.getStrictConfiguredMode,
   execFile
 };
