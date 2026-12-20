@@ -129,6 +129,43 @@ const TST_VIDEO_NAMES = [
 // =====================================================
 // =               إعدادات متجر وحقيبة LUNAR            =
 // =====================================================
+const LUNAR_SHOP_MENU_TEXT = [
+  '_*🌙LUNAR SHOP🌙*_',
+  '_*🌙✨طلب ملصقات✨🌙*_',
+  '_*🌙✨صنع ملصقات على الطلب✨🌙*_',
+  '_*🌙100LC🌙*_',
+  '_*🌙🪪تغيير اللقب🪪🌙*_',
+  '_*🌙🪪تغيير لقبك للقب جديد🪪🌙*_',
+  '_*🌙250LC🌙*_',
+  '_*🌙📛محو انذار📛🌙*_',
+  '_*🌙📛حذف انذار من بروفايلك📛🌙*_',
+  '_*🌙500LC🌙*_',
+  '_*🌙🛡درع الحماية🛡🌙*_',
+  '_*🌙🛡حماية من انذار🛡🌙*_',
+  '_*🌙450LC🌙*_',
+  '_*🌙⚠️مرسوم الانذار⚠️🌙*_',
+  '_*🌙⚠️اعطاء انذار لاحد⚠️🌙*_',
+  '_*🌙300LC🌙*_',
+  '_*🌙🌟رتبة النجم🌟🌙*_',
+  '_*🌙🌟رتبة PREMIUM🌟🌙*_',
+  '_*🌙5000LC🌙*_',
+  '_*🌙🎙مقابلة النخبة🎙🌙*_',
+  '_*🌙🎙INTERVIEW🎙🌙*_',
+  '_*🌙7500LC🌙*_',
+  '_*🌙🎁صندوق الجوائز🎁🌙*_',
+  '_*🌙🎁جائزة عشوائية من المتجر🎁🌙*_',
+  '_*🌙500LC🌙*_',
+  '_*🌙🍀بطاقة الحظ🍀🌙*_',
+  '_*🌙🍀تعطيك على حسب حظك🍀🌙*_',
+  '_*🌙200LC🌙*_',
+  '_*🌙👑رتبة التاج الملكي👑🌙*_',
+  '_*🌙👑رتبة VIP👑🌙*_',
+  '_*🌙10000LC🌙*_',
+  '_*🌙للشراء اكتب🌙*_',
+  '_*🌙.شراء اسم المنتج🌙*_',
+  '_*🌙LUNAR SHOP🌙*_'
+].join('\n');
+
 const LUNAR_SHOP_ITEMS = [
   { name: 'طلب ملصقات', price: 100, emoji: '✨' },
   { name: 'تغيير اللقب', price: 250, emoji: '🪪' },
@@ -137,9 +174,21 @@ const LUNAR_SHOP_ITEMS = [
   { name: 'مرسوم الانذار', price: 300, emoji: '⚠️' },
   { name: 'رتبة النجم', price: 5000, emoji: '🌟' },
   { name: 'مقابلة النخبة', price: 7500, emoji: '🎙️' },
-  { name: 'رتبة التاج الملكي', price: 10000, emoji: '👑' },
   { name: 'صندوق الجوائز', price: 500, emoji: '🎁' },
-  { name: 'بطاقة الحظ', price: 250, emoji: '🍀', maintenance: true }
+  { name: 'بطاقة الحظ', price: 200, emoji: '🍀' },
+  { name: 'رتبة التاج الملكي', price: 10000, emoji: '👑' }
+];
+
+const LUCKY_CARD_ITEM_NAME = 'بطاقة الحظ';
+
+const LUCKY_CARD_REWARDS = [
+  { label: 'حظ أوفر (0LC)', weight: 25, coins: 0, item: null, emoji: '🥀' },
+  { label: '100LC', weight: 28, coins: 100, item: null, emoji: '✨' },
+  { label: '250LC', weight: 20, coins: 250, item: null, emoji: '💰' },
+  { label: '500LC', weight: 12, coins: 500, item: null, emoji: '💎' },
+  { label: '1000LC', weight: 5, coins: 1000, item: null, emoji: '👑' },
+  { label: 'درع الحماية', weight: 6, coins: 0, item: 'درع الحماية', emoji: '🛡' },
+  { label: 'محو انذار', weight: 4, coins: 0, item: 'محو انذار', emoji: '📛' }
 ];
 
 const pendingShopActions = new Map();
@@ -151,6 +200,16 @@ function getShopActionKey(chatId, senderJid) {
 function addItemToUserBag(profile, itemName, qty = 1) {
   if (!profile.bag || typeof profile.bag !== 'object') profile.bag = {};
   profile.bag[itemName] = (Number(profile.bag[itemName]) || 0) + qty;
+}
+
+function pickWeightedLuckyReward() {
+  const total = LUCKY_CARD_REWARDS.reduce((sum, r) => sum + r.weight, 0);
+  let roll = Math.random() * total;
+  for (const reward of LUCKY_CARD_REWARDS) {
+    roll -= reward.weight;
+    if (roll <= 0) return reward;
+  }
+  return LUCKY_CARD_REWARDS[0];
 }
 
 function getTstFolderCandidates() {
@@ -817,6 +876,7 @@ const NEW_LUNAR_MENU = [
   "*🌙منح @شخص—منح شخص🌙*",
   "*🌙متجر—فتح قائمة المتجر🌙*",
   "*🌙حقيبة—فتح حقيبتك لمعرفة ما فيها🌙*",
+  "*🌙حظ—استخدام بطاقة الحظ🌙*",
   "*🌙مشاركة—مشاركة فالفعالية🌙*",
   "*🌙خصم قلب—خصم قلب من شخص🌙*",
   "*🌙خروج—خروج من الفعالية🌙*"
@@ -1860,10 +1920,49 @@ async function handlePendingShopReply(sock, chatId, msg, senderJid, text) {
   return false;
 }
 
+async function handleLuckyCardCommand(sock, chatId, msg, senderJid, text) {
+  if (text !== '.حظ' && text !== '.بطاقة حظ' && text !== '.استخدام بطاقة الحظ') return false;
+
+  const profile = getUserProfile(senderJid);
+  const currentCount = Number(profile?.bag?.[LUCKY_CARD_ITEM_NAME]) || 0;
+  if (currentCount <= 0) {
+    await reactWithEmoji(sock, chatId, msg, '❌');
+    await safeSend(sock, chatId, {
+      text: '*🌙لا تملك بطاقة حظ في حقيبتك، اشترها بـ .شراء بطاقة الحظ🌙*'
+    }, msg);
+    return true;
+  }
+
+  const nextCount = currentCount - 1;
+  if (nextCount <= 0) delete profile.bag[LUCKY_CARD_ITEM_NAME];
+  else profile.bag[LUCKY_CARD_ITEM_NAME] = nextCount;
+
+  const reward = pickWeightedLuckyReward();
+  if (reward.coins > 0 && !isUserInfiniteMoney(profile)) {
+    profile.money = (toBigIntSafe(profile.money) + BigInt(reward.coins)).toString();
+  }
+  if (reward.item) {
+    addItemToUserBag(profile, reward.item, 1);
+  }
+  savePersistentData();
+
+  await reactWithEmoji(sock, chatId, msg, '🍀');
+  await safeSend(sock, chatId, {
+    text: [
+      '_*🌙🍀بطاقة حظ LUNAR🍀🌙*_',
+      `_*🌙الجائزة: ${reward.emoji} ${reward.label} ${reward.emoji}🌙*_`,
+      `_*🌙المتبقي في حقيبتك: ${nextCount}🌙*_`
+    ].join('\n')
+  }, msg);
+  return true;
+}
+
 async function handleLunarShopCommands(sock, chatId, msg, senderJid, text) {
+  if (await handleLuckyCardCommand(sock, chatId, msg, senderJid, text)) return true;
+
   if (text === '.متجر') {
     await reactWithEmoji(sock, chatId, msg, '🏪');
-    await safeSend(sock, chatId, { text: ['_*🌙LUNAR SHOP🌙*_', '_*🌙✨طلب ملصقات 100LC✨🌙*_', '_*🌙🪪تغيير اللقب 250LC🪪🌙*_', '_*🌙📛محو انذار 500LC📛🌙*_', '_*🌙🛡درع الحماية 450LC🛡🌙*_', '_*🌙⚠️مرسوم الانذار 300LC⚠️🌙*_', '_*🌙🌟رتبة النجم 5000LC🌟🌙*_', '_*🌙🎙مقابلة النخبة 7500LC🎙🌙*_', '_*🌙🎁صندوق الجوائز 500LC🎁🌙*_', '_*🌙👑رتبة التاج الملكي 10000LC👑🌙*_', '_*🌙للشراء اكتب .شراء اسم المنتج🌙*_'].join('\n') }, msg);
+    await safeSend(sock, chatId, { text: LUNAR_SHOP_MENU_TEXT }, msg);
     return true;
   }
   if (text === '.حقيبة') {
@@ -1914,7 +2013,7 @@ function isBotOwnReply(msg, text) {
   if (msg?.key?.id && botSentMsgIds.has(msg.key.id)) return true;
   const t = String(text || "").trim();
   if (!t || t.startsWith(".")) return !t;
-  return ["Lunar Connected", "LUNAR MENU", "LUNAR MINIGAMES", "LUNAR SHOP", "LUNAR BAG", "فكك الكلمة", "ركب الكلمة", "ما هو هذا العلم", "اكتب الجملة", "ما هي الاجابة", "مبروك لقد فزت"].some((k) => t.includes(k));
+  return ["Lunar Connected", "LUNAR MENU", "LUNAR MINIGAMES", "LUNAR SHOP", "LUNAR BAG", "بطاقة حظ LUNAR", "فكك الكلمة", "ركب الكلمة", "ما هو هذا العلم", "اكتب الجملة", "ما هي الاجابة", "مبروك لقد فزت"].some((k) => t.includes(k));
 }
 
 async function safeSend(sock, jid, content, quoted) {
