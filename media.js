@@ -6,6 +6,7 @@ const {
   AVATARS_DIR,
   MEDIA_TEMP_DIR,
   PRIMARY_VIDEO_NAMES,
+  TST_PRIMARY_VIDEOS,
   BLOCKED_VIDEO_NAMES,
   MAX_TST_VIDEO_BYTES,
   TST_VIDEO_NAMES
@@ -83,6 +84,32 @@ function getSukunaReplacementBuffer() {
     const p2 = path.join(dir, 'Sukunaedit2.mp4');
     const b2 = getValidMediaBuffer(p2, 1024, MAX_TST_VIDEO_BYTES);
     if (b2) return { buf: b2, name: 'Sukunaedit2.mp4', folder: dir };
+  }
+  return null;
+}
+
+function findTstFileByName(targetName) {
+  const lowTarget = String(targetName || '').toLowerCase();
+  const folders = getTstFolderCandidates().filter((dir) => {
+    try {
+      return fs.existsSync(dir) && fs.statSync(dir).isDirectory();
+    } catch (_) {
+      return false;
+    }
+  });
+  for (const dir of folders) {
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir);
+    } catch (_) {
+      continue;
+    }
+    const hit = entries.find((e) => String(e).toLowerCase() === lowTarget);
+    if (hit) {
+      const fullPath = path.join(dir, hit);
+      const buf = getValidMediaBuffer(fullPath, 1024, MAX_TST_VIDEO_BYTES);
+      if (buf) return { buf, name: hit, folder: dir };
+    }
   }
   return null;
 }
@@ -168,6 +195,21 @@ function pickWeightedTstVideoBuffer(chatId = null) {
   }
 
   return getSukunaReplacementBuffer();
+}
+
+function pickTstVideoByIndexOrDefault(indexNum = null, chatId = null) {
+  if (indexNum !== null) {
+    const idx = Number(indexNum);
+    if (!Number.isInteger(idx) || idx < 1 || idx > TST_VIDEO_NAMES.length) return null;
+    return findTstFileByName(TST_VIDEO_NAMES[idx - 1]);
+  }
+  const pool = TST_PRIMARY_VIDEOS.map((n) => findTstFileByName(n)).filter(Boolean);
+  if (!pool.length) return pickWeightedTstVideoBuffer(chatId);
+  const lastFile = chatId ? lastSentByChat.get(chatId) : null;
+  const filtered = pool.length > 1 && lastFile ? pool.filter((x) => x.name !== lastFile) : pool;
+  const chosen = filtered[Math.floor(Math.random() * filtered.length)];
+  if (chatId && chosen) lastSentByChat.set(chatId, chosen.name);
+  return chosen || null;
 }
 
 function runCommand(cmd, args, timeoutMs = 60000) {
@@ -390,6 +432,7 @@ module.exports = {
   getStrictMoonBuffer,
   saveBotMoonImageBuffer,
   pickWeightedTstVideoBuffer,
+  pickTstVideoByIndexOrDefault,
   fetchSongDetails,
   downloadImageBuffer,
   downloadSongMedia,
