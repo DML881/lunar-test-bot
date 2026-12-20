@@ -1,4 +1,4 @@
-const fs = require('fs');
+hereconst fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const {
@@ -78,12 +78,11 @@ function saveBotMoonImageBuffer(buf) {
 function getSukunaReplacementBuffer() {
   const folders = getTstFolderCandidates();
   for (const dir of folders) {
-    const p1 = path.join(dir, 'Sukunaedit.mp4');
-    const b1 = getValidMediaBuffer(p1, 1024, MAX_TST_VIDEO_BYTES);
-    if (b1) return { buf: b1, name: 'Sukunaedit.mp4', folder: dir };
-    const p2 = path.join(dir, 'Sukunaedit2.mp4');
-    const b2 = getValidMediaBuffer(p2, 1024, MAX_TST_VIDEO_BYTES);
-    if (b2) return { buf: b2, name: 'Sukunaedit2.mp4', folder: dir };
+    for (const name of ['Sukunaedit.mp4', 'Sukunaedit2.mp4']) {
+      const p = path.join(dir, name);
+      const buf = getValidMediaBuffer(p, 1024) || getValidMediaBuffer(p, 1024, MAX_TST_VIDEO_BYTES);
+      if (buf) return { buf, name, folder: dir };
+    }
   }
   return null;
 }
@@ -107,7 +106,7 @@ function findTstFileByName(targetName) {
     const hit = entries.find((e) => String(e).toLowerCase() === lowTarget);
     if (hit) {
       const fullPath = path.join(dir, hit);
-      const buf = getValidMediaBuffer(fullPath, 1024, MAX_TST_VIDEO_BYTES);
+      const buf = getValidMediaBuffer(fullPath, 1024) || getValidMediaBuffer(fullPath, 1024, MAX_TST_VIDEO_BYTES);
       if (buf) return { buf, name: hit, folder: dir };
     }
   }
@@ -169,7 +168,7 @@ function pickWeightedTstVideoBuffer(chatId = null) {
   if (pool.length > 0) {
     const validPool = [];
     for (const item of pool) {
-      const buf = getValidMediaBuffer(item.filePath, 1024, MAX_TST_VIDEO_BYTES);
+      const buf = getValidMediaBuffer(item.filePath, 1024) || getValidMediaBuffer(item.filePath, 1024, MAX_TST_VIDEO_BYTES);
       if (buf) validPool.push({ ...item, buf });
     }
     if (validPool.length > 0) {
