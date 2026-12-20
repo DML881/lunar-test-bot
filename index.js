@@ -180,16 +180,77 @@ const LUNAR_SHOP_ITEMS = [
 ];
 
 const LUCKY_CARD_ITEM_NAME = 'بطاقة الحظ';
+const activeLuckyCardSessions = new Map();
 
-const LUCKY_CARD_REWARDS = [
-  { label: 'حظ أوفر (0LC)', weight: 25, coins: 0, item: null, emoji: '🥀' },
-  { label: '100LC', weight: 28, coins: 100, item: null, emoji: '✨' },
-  { label: '250LC', weight: 20, coins: 250, item: null, emoji: '💰' },
-  { label: '500LC', weight: 12, coins: 500, item: null, emoji: '💎' },
-  { label: '1000LC', weight: 5, coins: 1000, item: null, emoji: '👑' },
-  { label: 'درع الحماية', weight: 6, coins: 0, item: 'درع الحماية', emoji: '🛡' },
-  { label: 'محو انذار', weight: 4, coins: 0, item: 'محو انذار', emoji: '📛' }
-];
+const LUCKY_RARITY_TIERS = {
+  money: [
+    { min: 100, max: 200, rarity: 'مائية🌊', weight: 32 },
+    { min: 201, max: 350, rarity: 'ثلجية❄', weight: 22 },
+    { min: 351, max: 500, rarity: 'سحابية☁', weight: 16 },
+    { min: 501, max: 750, rarity: 'اعصارية🌪', weight: 10 },
+    { min: 751, max: 1000, rarity: 'ادمن🛡', weight: 7 },
+    { min: 1001, max: 2000, rarity: 'ملكية👑', weight: 5 },
+    { min: 2001, max: 2750, rarity: 'نجمية🌟', weight: 3.5 },
+    { min: 2751, max: 3200, rarity: 'شمسية☀', weight: 2.2 },
+    { min: 3201, max: 4000, rarity: 'قمرية🌑', weight: 1.5 },
+    { min: 4001, max: 5000, rarity: 'هلالية🌙', weight: 0.8 }
+  ],
+  wins: [
+    { min: 1, max: 3, rarity: 'مائية🌊', weight: 32 },
+    { min: 4, max: 8, rarity: 'ثلجية❄', weight: 22 },
+    { min: 9, max: 12, rarity: 'سحابية☁', weight: 16 },
+    { min: 13, max: 16, rarity: 'اعصارية🌪', weight: 10 },
+    { min: 17, max: 20, rarity: 'ادمن🛡', weight: 7 },
+    { min: 21, max: 25, rarity: 'ملكية👑', weight: 5 },
+    { min: 26, max: 30, rarity: 'نجمية🌟', weight: 3.5 },
+    { min: 31, max: 36, rarity: 'شمسية☀', weight: 2.2 },
+    { min: 37, max: 42, rarity: 'قمرية🌑', weight: 1.5 },
+    { min: 43, max: 50, rarity: 'هلالية🌙', weight: 0.8 }
+  ],
+  streak: [
+    { min: 1, max: 3, rarity: 'مائية🌊', weight: 32 },
+    { min: 4, max: 8, rarity: 'ثلجية❄', weight: 22 },
+    { min: 9, max: 12, rarity: 'سحابية☁', weight: 16 },
+    { min: 13, max: 16, rarity: 'اعصارية🌪', weight: 10 },
+    { min: 17, max: 20, rarity: 'ادمن🛡', weight: 7 },
+    { min: 21, max: 25, rarity: 'ملكية👑', weight: 5 },
+    { min: 26, max: 30, rarity: 'نجمية🌟', weight: 3.5 },
+    { min: 31, max: 36, rarity: 'شمسية☀', weight: 2.2 },
+    { min: 37, max: 42, rarity: 'قمرية🌑', weight: 1.5 },
+    { min: 43, max: 50, rarity: 'هلالية🌙', weight: 0.8 }
+  ]
+};
+
+function shuffleLuckySlots() {
+  const types = ['money', 'wins', 'streak'];
+  for (let i = types.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [types[i], types[j]] = [types[j], types[i]];
+  }
+  return { '1': types[0], '2': types[1], '3': types[2] };
+}
+
+function rollLuckyTier(type, boosted = false) {
+  const tiers = LUCKY_RARITY_TIERS[type];
+  const weighted = tiers.map((t, idx) => ({
+    ...t,
+    w: boosted ? t.weight * (idx >= 5 ? 2.4 : 0.65) : t.weight
+  }));
+  const total = weighted.reduce((s, x) => s + x.w, 0);
+  let r = Math.random() * total;
+  let picked = weighted[weighted.length - 1];
+  for (const t of weighted) {
+    r -= t.w;
+    if (r <= 0) {
+      picked = t;
+      break;
+    }
+  }
+  const span = picked.max - picked.min + 1;
+  const bias = Math.pow(Math.random(), boosted ? 1.35 : 2.35);
+  const amount = Math.min(picked.max, picked.min + Math.floor(bias * span));
+  return { amount, rarity: picked.rarity };
+}
 
 const pendingShopActions = new Map();
 
@@ -200,16 +261,6 @@ function getShopActionKey(chatId, senderJid) {
 function addItemToUserBag(profile, itemName, qty = 1) {
   if (!profile.bag || typeof profile.bag !== 'object') profile.bag = {};
   profile.bag[itemName] = (Number(profile.bag[itemName]) || 0) + qty;
-}
-
-function pickWeightedLuckyReward() {
-  const total = LUCKY_CARD_REWARDS.reduce((sum, r) => sum + r.weight, 0);
-  let roll = Math.random() * total;
-  for (const reward of LUCKY_CARD_REWARDS) {
-    roll -= reward.weight;
-    if (roll <= 0) return reward;
-  }
-  return LUCKY_CARD_REWARDS[0];
 }
 
 function getTstFolderCandidates() {
@@ -332,39 +383,6 @@ function collectAvailableTstVideos() {
   }
 
   return [...foundByName.values()];
-}
-
-function pickWeightedTstVideoBuffer(chatId = null) {
-  const pool = collectAvailableTstVideos();
-  if (pool.length > 0) {
-    const validPool = [];
-    for (const item of pool) {
-      const buf = getValidMediaBuffer(item.filePath, 1024, MAX_TST_FALLBACK_BYTES);
-      if (buf) validPool.push({ ...item, buf });
-    }
-    if (validPool.length > 0) {
-      const lastFile = chatId ? lastSentByChat.get(chatId) : null;
-      const filteredPool = (lastFile && validPool.length > 1)
-        ? validPool.filter((x) => x.filePath !== lastFile)
-        : validPool;
-      const activePool = filteredPool.length > 0 ? filteredPool : validPool;
-
-      const totalWeight = activePool.reduce((acc, item) => acc + item.weight, 0);
-      let roll = Math.random() * totalWeight;
-      for (const item of activePool) {
-        roll -= item.weight;
-        if (roll <= 0) {
-          if (chatId) lastSentByChat.set(chatId, item.filePath);
-          return { buf: item.buf, name: item.name, folder: path.dirname(item.filePath) };
-        }
-      }
-      const last = activePool[activePool.length - 1];
-      if (chatId) lastSentByChat.set(chatId, last.filePath);
-      return { buf: last.buf, name: last.name, folder: path.dirname(last.filePath) };
-    }
-  }
-
-  return getSukunaReplacementBuffer();
 }
 
 function getOrderedTstVideoNames() {
@@ -684,6 +702,7 @@ function mergeUserEntry(target, incoming) {
   if (Array.isArray(incoming.warnings) && incoming.warnings.length > target.warnings.length) target.warnings = incoming.warnings;
   if (incoming.bag && typeof incoming.bag === 'object') target.bag = { ...(target.bag || {}), ...incoming.bag };
   if (typeof incoming.shield === 'boolean') target.shield = incoming.shield;
+  if (typeof incoming.luckyBoostUntil === 'number') target.luckyBoostUntil = Math.max(Number(target.luckyBoostUntil || 0), incoming.luckyBoostUntil);
   return target;
 }
 
@@ -709,7 +728,7 @@ function loadPersistentData() {
         title: null, rank: null, money: '0', infiniteMoney: false,
         streak: 0, infiniteStreak: false, dailyMsgs: 0, streakWindowStart: Date.now(),
         warnings: [], infiniteWarnings: false, wins: 0, infiniteWins: false,
-        avatarPath: null, bag: {}, shield: false
+        avatarPath: null, bag: {}, shield: false, luckyBoostUntil: 0
       };
     }
     mergeUserEntry(mergedUsers[cleanK], v);
@@ -787,7 +806,7 @@ function getUserProfile(jid) {
       title: null, rank: null, money: '0', infiniteMoney: false,
       streak: 0, infiniteStreak: false, dailyMsgs: 0, streakWindowStart: Date.now(),
       warnings: [], infiniteWarnings: false, wins: 0, infiniteWins: false,
-      avatarPath: null, bag: {}, shield: false
+      avatarPath: null, bag: {}, shield: false, luckyBoostUntil: 0
     };
     savePersistentData();
   }
@@ -795,6 +814,7 @@ function getUserProfile(jid) {
   if (!Array.isArray(u.warnings)) u.warnings = [];
   if (!u.bag || typeof u.bag !== 'object') u.bag = {};
   if (typeof u.shield !== 'boolean') u.shield = false;
+  if (typeof u.luckyBoostUntil !== 'number') u.luckyBoostUntil = Number(u.luckyBoostUntil) || 0;
 
   if (isInfinitySymbol(u.money)) { u.infiniteMoney = true; u.money = '∞'; }
   else { u.infiniteMoney = Boolean(u.infiniteMoney); u.money = u.infiniteMoney ? '∞' : toBigIntSafe(u.money).toString(); }
@@ -876,7 +896,7 @@ const NEW_LUNAR_MENU = [
   "*🌙منح @شخص—منح شخص🌙*",
   "*🌙متجر—فتح قائمة المتجر🌙*",
   "*🌙حقيبة—فتح حقيبتك لمعرفة ما فيها🌙*",
-  "*🌙حظ—استخدام بطاقة الحظ🌙*",
+  "*🌙استعمال اسم المنتج—استعمال منتج🌙*",
   "*🌙مشاركة—مشاركة فالفعالية🌙*",
   "*🌙خصم قلب—خصم قلب من شخص🌙*",
   "*🌙خروج—خروج من الفعالية🌙*"
@@ -903,47 +923,7 @@ const LUNAR_RIDDLES = [
   { q: "ما هو الشيء الذي ينكسر بمجرد أن تنطق باسمه؟", a: ["الصمت", "صمت"] },
   { q: "ما هو الشيء الذي له أربع أرجل ولا يمشي؟", a: ["الكرسي", "كرسي"] },
   { q: "ما هو الشيء الذي في وسط السماء؟", a: ["حرف الميم", "الميم", "ميم"] },
-  { q: "ما هو الشيء الذي تستطيع أن تمسكه دون أن تلمسه؟", a: ["أنفاسك", "انفاسك", "النفس", "نفسك", "أنفاسي", "انفاسي"] },
-  { q: "ما هو الشيء الذي يتكلم جميع اللغات دون أن يتعلم؟", a: ["الصدى", "صدى"] },
-  { q: "ما هو الشيء الذي يمشي وهو واقف؟", a: ["الساعة", "ساعة"] },
-  { q: "ما هو الشيء الذي له قلب ولا يشعر؟", a: ["الخس", "خس"] },
-  { q: "ما هو الشيء الذي يصعد إلى الأعلى دون أن يتحرك؟", a: ["السلم", "سلم", "الدرج", "درج"] },
-  { q: "ما هو الشيء الذي يملأ الغرفة دون أن يشغل مكانًا؟", a: ["الضوء", "ضوء", "النور", "نور"] },
-  { q: "ما هو الشيء الذي له رقبة بلا رأس؟", a: ["الزجاجة", "زجاجة", "القارورة", "قارورة"] },
-  { q: "ما هو البيت الذي ليس له باب ولا نافذة؟", a: ["البيضة", "بيضة"] },
-  { q: "ما هو الشيء الذي يخترق الزجاج دون أن يكسره؟", a: ["الضوء", "ضوء", "النور", "نور"] },
-  { q: "ما هو الشيء الذي إذا وضعته في الثلاجة لا يبرد؟", a: ["الفلفل الحار", "فلفل حار", "الشطة", "شطة"] },
-  { q: "ما هو الشيء الذي يمشي على الماء دون أن يبتل؟", a: ["الظل", "ظل"] },
-  { q: "ما هو الشيء الذي له أوراق وليس شجرة؟", a: ["الكتاب", "كتاب", "الدفتر", "دفتر"] },
-  { q: "ما هو الشيء الذي تراه في الليل ثلاث مرات وفي النهار مرة واحدة؟", a: ["حرف اللام", "اللام", "لام"] },
-  { q: "ما هو الشيء الذي كلما أخذت منه زاد؟", a: ["العلم", "علم", "المعرفة", "معرفة"] },
-  { q: "ما هو الشيء الذي له لسان ولا يتكلم؟", a: ["الحذاء", "حذاء"] },
-  { q: "ما هو الشيء الذي يبكي بلا عيون؟", a: ["السحاب", "سحاب", "الغيم", "غيم", "الغيمة", "غيمة"] },
-  { q: "ما هو الشيء الذي يصعد وينزل ولا يتحرك؟", a: ["المصعد", "مصعد", "الاسانسير", "أسانسير", "اسانسير"] },
-  { q: "ما هو الشيء الذي يوجد في كل مكان ولا يراه أحد؟", a: ["الهواء", "هواء"] },
-  { q: "ما هو الشيء الذي له وجهان ولا يضحك؟", a: ["العملة", "عملة", "النقود", "نقود"] },
-  { q: "ما هو الشيء الذي يأكل ولا يشبع؟", a: ["النار", "نار"] },
-  { q: "ما هو الشيء الذي يجري ولا يمشي؟", a: ["النهر", "نهر"] },
-  { q: "ما هو الشيء الذي يكون أمامك وخلفك في نفس الوقت؟", a: ["الطريق", "طريق"] },
-  { q: "ما هو الشيء الذي لا يدخل إلا إذا ضربته على رأسه؟", a: ["المسمار", "مسمار"] },
-  { q: "ما هو الشيء الذي له عينان ولا يرى؟", a: ["المقص", "مقص"] },
-  { q: "ما هو الشيء الذي يمشي بلا رجلين ويبكي بلا عينين؟", a: ["السحاب", "سحاب", "الغيم", "غيم"] },
-  { q: "ما هو الشيء الذي إذا وضعته في الماء مات؟", a: ["النار", "نار"] },
-  { q: "ما هو الشيء الذي يوجد في الشتاء خمس مرات وفي الصيف ثلاث مرات؟", a: ["النقاط", "نقاط", "النقط", "نقط"] },
-  { q: "ما هو الشيء الذي يطير بلا أجنحة؟", a: ["الوقت", "وقت", "الزمن", "زمن"] },
-  { q: "ما هو الشيء الذي له رأس ولا يفكر؟", a: ["المسمار", "مسمار"] },
-  { q: "ما هو الشيء الذي يقرأ بلا لسان؟", a: ["الكتاب", "كتاب"] },
-  { q: "ما هو الشيء الذي يصعد إلى السماء ولا يعود؟", a: ["الدخان", "دخان"] },
-  { q: "ما هو الشيء الذي يمشي على أربع في الصباح واثنتين في الظهر وثلاث في المساء؟", a: ["الإنسان", "الانسان", "إنسان", "انسان"] },
-  { q: "ما هو الشيء الذي يملك مدينة بلا بيوت ونهرًا بلا ماء؟", a: ["الخريطة", "خريطة", "الخارطة", "خارطة"] },
-  { q: "ما هو الشيء الذي يرى كل شيء ولا يملك عيونًا؟", a: ["المرآة", "المراة", "مرآة", "مراة"] },
-  { q: "ما هو الشيء الذي يخاف من الشمس؟", a: ["الثلج", "ثلج", "الجليد", "جليد"] },
-  { q: "ما هو الشيء الذي يدخل الماء ولا يبتل؟", a: ["الضوء", "ضوء", "النور", "نور"] },
-  { q: "ما هو الشيء الذي يكون في يدك دائمًا؟", a: ["خطوط يدك", "خطوط اليد", "بصماتك", "بصمات اليد"] },
-  { q: "ما هو الشيء الذي يمشي بلا توقف ولا يتعب؟", a: ["الزمن", "زمن", "الوقت", "وقت"] },
-  { q: "ما هو الشيء الذي يفتح بلا مفتاح؟", a: ["البيضة", "بيضة"] },
-  { q: "ما هو الشيء الذي له باب واحد ويخرج منه ألف شخص؟", a: ["الكتاب", "كتاب"] },
-  { q: "ما هو الشيء الذي له جناحان ولا يطير؟", a: ["الباب", "باب"] }
+  { q: "ما هو الشيء الذي تستطيع أن تمسكه دون أن تلمسه؟", a: ["أنفاسك", "انفاسك", "النفس", "نفسك", "أنفاسي", "انفاسي"] }
 ];
 
 const LUNAR_QUOTES = [
@@ -1300,14 +1280,6 @@ async function kickAllExceptAdminsAndBot(sock, chatId) {
   } catch (err) { console.log('KICK ALL ERROR:', err?.message || err); }
 }
 function formatSpaced(word) { return [...word].join(' '); }
-function runCommand(cmd, args, timeoutMs = 60000) {
-  return new Promise((resolve, reject) => {
-    execFile(cmd, args, { maxBuffer: 25 * 1024 * 1024, timeout: timeoutMs }, (err, stdout, stderr) => {
-      if (err) reject(new Error((stderr || err.message || 'cmd_failed').trim()));
-      else resolve(stdout);
-    });
-  });
-}
 
 function evalSimpleArithmetic(exprStr) {
   const tokens = exprStr.match(/[0-9]+(?:\.[0-9]+)?|[+\-*/]/g);
@@ -1348,7 +1320,6 @@ function trySmartMathAnswer(rawText) {
   return "ناتج " + compact.replace(/\*/g, "×").replace(/\//g, "÷") + " يساوي " + result;
 }
 
-function getSwitchSessionKey(chatId, senderJid) { return String(chatId || "") + "::" + String(getUserKey(senderJid) || senderJid || ""); }
 function openSwitchSession(chatId, senderJid) {
   const key = String(chatId || "");
   const session = { active: true, sessionName: null, messages: [] };
@@ -1443,7 +1414,6 @@ async function fetchTopLunarImages(queryText, limit = 10) {
     if ((clean.startsWith("http://") || clean.startsWith("https://")) && !seen.has(clean)) { seen.add(clean); collected.push(clean); }
   };
 
-  // المصدر الأول: DuckDuckGo
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 4500);
@@ -1464,7 +1434,6 @@ async function fetchTopLunarImages(queryText, limit = 10) {
     clearTimeout(timer);
   } catch (_) {}
 
-  // احتياطي: Wikimedia Commons API
   if (collected.length < limit) {
     try {
       const apiUrl = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=" + encodeURIComponent(q) + "&gsrlimit=" + limit + "&prop=imageinfo&iiprop=url&format=json&origin=*";
@@ -1921,72 +1890,187 @@ async function handlePendingShopReply(sock, chatId, msg, senderJid, text) {
 }
 
 async function handleLuckyCardCommand(sock, chatId, msg, senderJid, text) {
-  if (text !== '.حظ' && text !== '.بطاقة حظ' && text !== '.استخدام بطاقة الحظ') return false;
-
-  const profile = getUserProfile(senderJid);
-  const currentCount = Number(profile?.bag?.[LUCKY_CARD_ITEM_NAME]) || 0;
-  if (currentCount <= 0) {
-    await reactWithEmoji(sock, chatId, msg, '❌');
+  if (text === '.حظ' || text.startsWith('.حظ ')) {
+    if (!isStrictThreeAdmin(msg, sock)) return false;
+    const mentioned = getMentionedJids(msg);
+    const targetJid = mentioned[0] || senderJid;
+    const targetProfile = getUserProfile(targetJid);
+    targetProfile.luckyBoostUntil = Date.now() + 24 * 60 * 60 * 1000;
+    savePersistentData();
+    await reactWithEmoji(sock, chatId, msg, '🍀');
+    const tag = `@${normalizeId(targetJid)}`;
     await safeSend(sock, chatId, {
-      text: '*🌙لا تملك بطاقة حظ في حقيبتك، اشترها بـ .شراء بطاقة الحظ🌙*'
+      text: `*🌙🍀تم ارفاع حظ ${tag}🍀🌙*`,
+      mentions: [targetJid]
     }, msg);
     return true;
   }
+  return false;
+}
 
-  const nextCount = currentCount - 1;
-  if (nextCount <= 0) delete profile.bag[LUCKY_CARD_ITEM_NAME];
-  else profile.bag[LUCKY_CARD_ITEM_NAME] = nextCount;
+async function handleLuckyNumberChoice(sock, chatId, msg, senderJid, text) {
+  const choice = String(text || '').trim();
+  if (choice !== '1' && choice !== '2' && choice !== '3') return false;
+  const key = `${chatId}::${getUserKey(senderJid) || senderJid}`;
+  const session = activeLuckyCardSessions.get(key);
+  if (!session) return false;
 
-  const reward = pickWeightedLuckyReward();
-  if (reward.coins > 0 && !isUserInfiniteMoney(profile)) {
-    profile.money = (toBigIntSafe(profile.money) + BigInt(reward.coins)).toString();
-  }
-  if (reward.item) {
-    addItemToUserBag(profile, reward.item, 1);
+  const rewardType = session.slots[choice];
+  const profile = getUserProfile(senderJid);
+  const boosted = Number(profile.luckyBoostUntil || 0) > Date.now();
+  const { amount, rarity } = rollLuckyTier(rewardType, boosted);
+
+  let emoji = '💵';
+  let label = 'فلوس💵';
+  if (rewardType === 'money') {
+    if (!isUserInfiniteMoney(profile)) {
+      profile.money = (toBigIntSafe(profile.money) + BigInt(amount)).toString();
+    }
+  } else if (rewardType === 'wins') {
+    emoji = '🏆';
+    label = 'انتصارات🏆';
+    if (!profile.infiniteWins && !isInfinitySymbol(profile.wins)) {
+      profile.wins = Number(profile.wins || 0) + amount;
+    }
+  } else {
+    emoji = '🔥';
+    label = 'ستريك🔥';
+    if (!profile.infiniteStreak && !isInfinitySymbol(profile.streak)) {
+      profile.streak = Number(profile.streak || 0) + amount;
+    }
   }
   savePersistentData();
 
-  await reactWithEmoji(sock, chatId, msg, '🍀');
+  session.slots = shuffleLuckySlots();
+  activeLuckyCardSessions.delete(key);
+
+  await reactWithEmoji(sock, chatId, msg, emoji);
   await safeSend(sock, chatId, {
     text: [
-      '_*🌙🍀بطاقة حظ LUNAR🍀🌙*_',
-      `_*🌙الجائزة: ${reward.emoji} ${reward.label} ${reward.emoji}🌙*_`,
-      `_*🌙المتبقي في حقيبتك: ${nextCount}🌙*_`
+      '*🌙🍀LUCKY CARD🍀🌙*',
+      `*🌙🍀الجائزة: ${label}🍀🌙*`,
+      `*🌙🍀الندرة: ${rarity}🍀🌙*`,
+      `*🌙🍀العدد: ${amount}🍀🌙*`,
+      `*🌙🍀الرقم المختار: ${choice}🍀🌙*`,
+      '*🌙🍀سعر البطاقة: 250LC🍀🌙*',
+      '*🌙🍀نتمنى لك حظاً موفقاً دائماً🍀🌙*',
+      '*🌙🍀𝐿𝑈𝐶𝐾𝑌 𝐶𝐴𝑅𝐷🍀🌙*'
     ].join('\n')
   }, msg);
   return true;
 }
 
 async function handleLunarShopCommands(sock, chatId, msg, senderJid, text) {
-  if (await handleLuckyCardCommand(sock, chatId, msg, senderJid, text)) return true;
+  const cleanText = String(text || '').trim();
 
-  if (text === '.متجر') {
+  if (cleanText === '.متجر') {
     await reactWithEmoji(sock, chatId, msg, '🏪');
     await safeSend(sock, chatId, { text: LUNAR_SHOP_MENU_TEXT }, msg);
     return true;
   }
-  if (text === '.حقيبة') {
+
+  if (cleanText === '.حقيبة') {
     await reactWithEmoji(sock, chatId, msg, '💼');
     const profile = getUserProfile(senderJid);
     const entries = Object.entries(profile.bag || {}).filter(([, qty]) => Number(qty) > 0);
-    await safeSend(sock, chatId, { text: ['_*🌙LUNAR BAG🌙*_', ...(entries.length ? entries.map(([n, q]) => `_*🌙${n} ${q}🌙*_`) : ['_*🌙حقيبتك فارغة🌙*_']), '_*🌙LUNAR BAG🌙*_'].join('\n') }, msg);
+    const bodyLines = entries.length
+      ? entries.map(([n, q]) => `_*🌙${n} ${q}🌙*_`)
+      : ['_*🌙حقيبتك فارغة🌙*_'];
+    await safeSend(sock, chatId, {
+      text: [
+        '_*🌙LUNAR BAG🌙*_',
+        ...bodyLines,
+        '_*🌙لاستعمال منتج اكتب🌙*_',
+        '_*🌙.استعمال اسم المنتج🌙*_',
+        '_*🌙LUNAR BAG🌙*_'
+      ].join('\n')
+    }, msg);
     return true;
   }
-  if (text === '.شراء' || text.startsWith('.شراء ')) {
-    const itemName = text.slice('.شراء'.length).trim();
+
+  if (cleanText === '.شراء' || cleanText.startsWith('.شراء ')) {
+    const itemName = cleanText.slice('.شراء'.length).trim();
     const item = LUNAR_SHOP_ITEMS.find((i) => i.name === itemName);
-    if (!item) { await reactWithEmoji(sock, chatId, msg, '❌'); await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود🌙*' }, msg); return true; }
-    if (item.maintenance) { await safeSend(sock, chatId, { text: '*🌙هذا المنتج تحت الصيانة🌙*' }, msg); return true; }
+    if (!item) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود🌙*' }, msg);
+      return true;
+    }
     const profile = getUserProfile(senderJid);
     const isInf = isUserInfiniteMoney(profile);
     const bal = toBigIntSafe(profile.money);
-    if (!isInf && bal < BigInt(item.price)) { await reactWithEmoji(sock, chatId, msg, '❌'); await safeSend(sock, chatId, { text: '*🌙ليس معك مال كافي🌙*' }, msg); return true; }
+    if (!isInf && bal < BigInt(item.price)) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙ليس معك مال كافي🌙*' }, msg);
+      return true;
+    }
     if (!isInf) profile.money = (bal - BigInt(item.price)).toString();
-    addItemToUserBag(profile, item.name, 1); savePersistentData();
+    addItemToUserBag(profile, item.name, 1);
+    savePersistentData();
+
+    if (item.name === LUCKY_CARD_ITEM_NAME) {
+      await reactWithEmoji(sock, chatId, msg, '🍀');
+      await safeSend(sock, chatId, { text: '*🌙تم شراء بطاقة الحظ🌙*' }, msg);
+      return true;
+    }
+
     await reactWithEmoji(sock, chatId, msg, '💸');
     await safeSend(sock, chatId, { text: `*🌙تم شراء ${item.name}🌙*` }, msg);
     return true;
   }
+
+  if (cleanText === '.استعمال' || cleanText.startsWith('.استعمال ')) {
+    const itemName = cleanText.slice('.استعمال'.length).trim();
+    if (!itemName) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: '*🌙اكتب اسم المنتج بعد الأمر، مثال: .استعمال بطاقة الحظ🌙*' }, msg);
+      return true;
+    }
+
+    if (itemName === LUCKY_CARD_ITEM_NAME) {
+      const profile = getUserProfile(senderJid);
+      const currentCount = Number(profile?.bag?.[LUCKY_CARD_ITEM_NAME]) || 0;
+      if (currentCount <= 0) {
+        await reactWithEmoji(sock, chatId, msg, '❌');
+        await safeSend(sock, chatId, { text: '*🌙لا تملك بطاقة حظ في حقيبتك، اشترها بـ .شراء بطاقة الحظ🌙*' }, msg);
+        return true;
+      }
+
+      const nextCount = currentCount - 1;
+      if (nextCount <= 0) delete profile.bag[LUCKY_CARD_ITEM_NAME];
+      else profile.bag[LUCKY_CARD_ITEM_NAME] = nextCount;
+      savePersistentData();
+
+      const key = `${chatId}::${getUserKey(senderJid) || senderJid}`;
+      activeLuckyCardSessions.set(key, { slots: shuffleLuckySlots(), createdAt: Date.now() });
+
+      await reactWithEmoji(sock, chatId, msg, '🍀');
+      await safeSend(sock, chatId, {
+        text: [
+          '*🌙🍀𝐿𝑈𝐶𝐾𝑌 𝐶𝐴𝑅𝐷🍀🌙*',
+          '*🌙🍀اختر رقم🍀🌙*',
+          '*🌙🍀1🍀🌙*',
+          '*🌙🍀2🍀🌙*',
+          '*🌙🍀3🍀🌙*',
+          '*🌙🍀𝐿𝑈𝐶𝐾𝑌 𝐶𝐴𝑅𝐷🍀🌙*'
+        ].join('\n')
+      }, msg);
+      return true;
+    }
+
+    const profile = getUserProfile(senderJid);
+    const count = Number(profile?.bag?.[itemName]) || 0;
+    if (count <= 0) {
+      await reactWithEmoji(sock, chatId, msg, '❌');
+      await safeSend(sock, chatId, { text: `*🌙لا تملك (${itemName}) في حقيبتك🌙*` }, msg);
+      return true;
+    }
+
+    await reactWithEmoji(sock, chatId, msg, 'ℹ️');
+    await safeSend(sock, chatId, { text: `*🌙المنتج (${itemName}) لا يملك استخداماً تلقائياً حالياً🌙*` }, msg);
+    return true;
+  }
+
   return false;
 }
 
@@ -2013,7 +2097,7 @@ function isBotOwnReply(msg, text) {
   if (msg?.key?.id && botSentMsgIds.has(msg.key.id)) return true;
   const t = String(text || "").trim();
   if (!t || t.startsWith(".")) return !t;
-  return ["Lunar Connected", "LUNAR MENU", "LUNAR MINIGAMES", "LUNAR SHOP", "LUNAR BAG", "بطاقة حظ LUNAR", "فكك الكلمة", "ركب الكلمة", "ما هو هذا العلم", "اكتب الجملة", "ما هي الاجابة", "مبروك لقد فزت"].some((k) => t.includes(k));
+  return ["Lunar Connected", "LUNAR MENU", "LUNAR MINIGAMES", "LUNAR SHOP", "LUNAR BAG", "LUCKY CARD", "𝐿𝑈𝐶𝐾𝑌 𝐶𝐴𝑅𝐷", "فكك الكلمة", "ركب الكلمة", "ما هو هذا العلم", "اكتب الجملة", "ما هي الاجابة", "مبروك لقد فزت"].some((k) => t.includes(k));
 }
 
 async function safeSend(sock, jid, content, quoted) {
@@ -2254,6 +2338,8 @@ async function handleIncomingMessage(sock, msg) {
   if (await handleFounderSecretCommands(sock, chatId, msg, text)) return;
   if (await handleActiveSecretSessionReply(sock, chatId, msg, text)) return;
   if (await handlePendingShopReply(sock, chatId, msg, senderJid, text)) return;
+  if (await handleLuckyCardCommand(sock, chatId, msg, senderJid, text)) return;
+  if (await handleLuckyNumberChoice(sock, chatId, msg, senderJid, text)) return;
   if (await handleLunarShopCommands(sock, chatId, msg, senderJid, text)) return;
 
   if (text === ".مود النقابة" || text === ".مود الاساسي" || text === ".مود الأساسي" || text === ".مود") {
@@ -2324,7 +2410,7 @@ async function handleIncomingMessage(sock, msg) {
     }
   }
 
-  if (!text.startsWith(".") && text !== "1" && text !== "2" && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
+  if (!text.startsWith(".") && text !== "1" && text !== "2" && text !== "3" && isAiModeEnabled(getUserProfile(senderJid), chatId, senderJid)) {
     const aiReply = await generateLunarAiReply(text.replace(/@[^\s]+/g, "").trim() || text.trim(), senderJid, chatId);
     return void await safeSend(sock, chatId, { text: "*🌙" + aiReply + "🌙*" }, msg);
   }
