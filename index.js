@@ -37,17 +37,14 @@ try { if (typeof process.loadEnvFile === 'function') process.loadEnvFile('.env')
 const fs = require('fs');
 const qrcode = require('qrcode-terminal');
 const P = require('pino');
-const Baileys = require('@whiskeysockets/baileys');
 const {
   default: makeWASocket,
   useMultiFileAuthState,
   DisconnectReason,
   fetchLatestBaileysVersion,
   Browsers,
-  downloadContentFromMessage,
-  generateWAMessageFromContent,
-  proto
-} = Baileys;
+  downloadContentFromMessage
+} = require('@whiskeysockets/baileys');
 
 const {
   KICK_EXEMPT_NUMBERS,
@@ -387,46 +384,31 @@ async function handleIncomingMessage(sock, msg) {
 
   if (text === '.تجربة') {
     const bodyText = '*🌙هذا هو نتيجة التجربة🌙*';
-    const interactiveButtons = [
+    const buttons = [
       { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: 'تجربة 1', id: 'exp_1' }) },
       { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: 'تجربة 2', id: 'exp_2' }) },
       { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: 'تجربة 3', id: 'exp_3' }) }
     ];
 
     try {
-      const content = proto.Message.fromObject({
-        interactiveMessage: {
-          body: { text: bodyText },
-          footer: { text: 'LUNAR' },
-          nativeFlowMessage: { buttons: interactiveButtons }
-        }
-      });
-
-      const waMsg = generateWAMessageFromContent(chatId, content, {
-        userJid: sock.user.id,
-        quoted: msg
-      });
-
-      const additionalNodes = [];
-      if (typeof Baileys.getBizNodeForMessage === 'function') {
-        const bizNode = Baileys.getBizNodeForMessage(waMsg.message);
-        if (bizNode) additionalNodes.push(bizNode);
-      }
-      if (!chatId.endsWith('@g.us')) {
-        additionalNodes.push({ tag: 'bot', attrs: { biz_bot: '1' } });
-      }
-
-      await sock.relayMessage(chatId, waMsg.message, {
-        messageId: waMsg.key.id,
-        ...(additionalNodes.length ? { additionalNodes } : {})
-      });
-
-      if (waMsg?.key?.id) {
-        botSentMsgIds.add(waMsg.key.id);
+      const helper = require('@ryuu-reinzz/button-helper');
+      const sendFn = helper.sendInteractiveMessageV2 || helper.sendInteractiveMessage;
+      const sent = await sendFn(
+        sock,
+        chatId,
+        {
+          text: bodyText,
+          footer: 'LUNAR',
+          interactiveButtons: buttons
+        },
+        { quoted: msg }
+      );
+      if (sent?.key?.id) {
+        botSentMsgIds.add(sent.key.id);
         if (botSentMsgIds.size > 1500) botSentMsgIds.delete(botSentMsgIds.values().next().value);
       }
     } catch (err) {
-      console.log('EXP_ERR:', err?.message || err);
+      console.log('HELPER_ERR:', err?.message || err);
       await safeSend(
         sock,
         chatId,
