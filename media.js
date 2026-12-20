@@ -1,4 +1,4 @@
-hereconst fs = require('fs');
+const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const {
@@ -288,23 +288,33 @@ async function downloadSongMedia(songInfo, mode) {
     '--extractor-args', 'youtube:player_client=android,ios,web',
     '--no-playlist', '--no-warnings', '--retries', '2', '--socket-timeout', '15'
   ];
+
   if (mode === '1') {
-    const outM4a = path.join(MEDIA_TEMP_DIR, stamp + '.m4a');
+    const outMp3 = path.join(MEDIA_TEMP_DIR, stamp + '.mp3');
     try {
-      await runCommand('yt-dlp', [...commonArgs, '-f', 'bestaudio[ext=m4a]/bestaudio/best', '--extract-audio', '--audio-format', 'm4a', '-o', outM4a], 45000);
+      await runCommand(
+        'yt-dlp',
+        [...commonArgs, '-f', 'bestaudio/best', '-x', '--audio-format', 'mp3', '--audio-quality', '128K', '-o', outMp3],
+        55000
+      );
     } catch (_) {
       const rawFile = path.join(MEDIA_TEMP_DIR, stamp + '_raw.mp4');
-      await runCommand('yt-dlp', [...commonArgs, '-f', 'worst[ext=mp4]/best[height<=360]/best', '-o', rawFile], 45000);
-      await runCommand('ffmpeg', ['-y', '-i', rawFile, '-vn', '-acodec', 'aac', outM4a], 30000);
+      await runCommand('yt-dlp', [...commonArgs, '-f', 'worst[ext=mp4]/best[height<=360]/best', '-o', rawFile], 50000);
+      await runCommand('ffmpeg', ['-y', '-i', rawFile, '-vn', '-acodec', 'libmp3lame', '-ab', '128k', outMp3], 35000);
       try { fs.unlinkSync(rawFile); } catch (_) {}
     }
-    if (!fs.existsSync(outM4a) || fs.statSync(outM4a).size === 0) throw new Error('empty_audio');
-    return { filePath: outM4a, type: 'audio' };
+    if (!fs.existsSync(outMp3) || fs.statSync(outMp3).size < 1024) throw new Error('empty_audio');
+    return { filePath: outMp3, type: 'audio', mimetype: 'audio/mpeg' };
   }
+
   const outMp4 = path.join(MEDIA_TEMP_DIR, stamp + '.mp4');
-  await runCommand('yt-dlp', [...commonArgs, '-f', 'best[height<=480][ext=mp4]/best[ext=mp4]/18/best', '--merge-output-format', 'mp4', '-o', outMp4], 65000);
-  if (!fs.existsSync(outMp4) || fs.statSync(outMp4).size === 0) throw new Error('empty_video');
-  return { filePath: outMp4, type: 'video' };
+  await runCommand(
+    'yt-dlp',
+    [...commonArgs, '-f', 'best[height<=480][ext=mp4]/best[ext=mp4]/18/best', '--merge-output-format', 'mp4', '-o', outMp4],
+    75000
+  );
+  if (!fs.existsSync(outMp4) || fs.statSync(outMp4).size < 1024) throw new Error('empty_video');
+  return { filePath: outMp4, type: 'video', mimetype: 'video/mp4' };
 }
 
 async function fetchTopLunarImages(queryText, limit = 10) {
