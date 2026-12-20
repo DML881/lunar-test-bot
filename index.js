@@ -1,4 +1,4 @@
-// LUNAR_SAFE_PROCESS_GUARD
+here// LUNAR_SAFE_PROCESS_GUARD
 process.on('unhandledRejection', (e) => {
   const m = String(e?.message || e || '');
   if (m.includes('MessageCounterError') || m.includes('bad-request')) return;
@@ -77,7 +77,7 @@ const {
 const {
   getStrictMoonBuffer,
   saveBotMoonImageBuffer,
-  pickWeightedTstVideoBuffer,
+  pickTstVideoByIndexOrDefault,
   fetchSongDetails,
   downloadImageBuffer,
   downloadSongMedia,
@@ -390,13 +390,18 @@ async function handleIncomingMessage(sock, msg) {
     return void await safeSend(sock, chatId, { text: '*🌙اكتب .مود اسم مثلا: .مود النقابة🌙*' }, msg);
   }
 
-  if (text === '.تست') {
+  const testMatch = text.match(/^\.تست(?:\s+(\d+))?$/);
+  if (testMatch) {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     await reactWithEmoji(sock, chatId, msg, '🌙');
     await safeSend(sock, chatId, { text: '_*🌙Lunar Connected🌙*_' }, msg);
-    const picked = pickWeightedTstVideoBuffer(chatId);
+    const num = testMatch[1] ? Number(testMatch[1]) : null;
+    if (num !== null && (num < 1 || num > 76)) {
+      return void await safeSend(sock, chatId, { text: '*🌙رقم التست لازم يكون من 1 إلى 76🌙*' }, msg);
+    }
+    const picked = pickTstVideoByIndexOrDefault(num, chatId);
     if (picked?.buf) { await safeSend(sock, chatId, { video: picked.buf, ptv: true }, msg); return; }
-    return void await safeSend(sock, chatId, { text: '*🌙لم يتم العثور على فيديوهات مناسبة في TstCMDLB🌙*' }, msg);
+    return void await safeSend(sock, chatId, { text: '*🌙الفيديو ده مش موجود أو غير صالح في TstCMDLB🌙*' }, msg);
   }
 
   if (await handleLunarExtraGameCommands({ sock, chatId, msg, text, isFromMe, canPlayGamesInChat, safeSend, reactWithEmoji })) return;
