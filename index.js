@@ -125,9 +125,18 @@ const userGamesBanned = new Map();
 const adminWinEnabledChats = new Map();
 const groupMetaCache = new Map();
 
+const PAIRING_PHONE = (process.env.PAIRING_PHONE || '201126599973').replace(/[^0-9]/g, '');
+
 let isStarting = false;
 let reconnectTimer = null;
 let activeSock = null;
+let pairingRequested = false;
+
+function rememberBotMsgId(msgId) {
+  if (!msgId) return;
+  botSentMsgIds.add(msgId);
+  if (botSentMsgIds.size > 1500) botSentMsgIds.delete(botSentMsgIds.values().next().value);
+}
 
 function isChatMuted(chatId) { return Boolean(mutedChats.get(chatId)); }
 function setChatMuted(chatId, muted) { mutedChats.set(chatId, Boolean(muted)); }
@@ -280,14 +289,44 @@ function isBotOwnReply(msg, text) {
 async function safeSend(sock, jid, content, quoted) {
   try {
     const sent = await sock.sendMessage(jid, content, quoted ? { quoted } : undefined);
-    if (sent?.key?.id) {
-      botSentMsgIds.add(sent.key.id);
-      if (botSentMsgIds.size > 1500) botSentMsgIds.delete(botSentMsgIds.values().next().value);
-    }
+    rememberBotMsgId(sent?.key?.id);
     return sent;
   } catch (_) {
     return null;
   }
+}
+
+async function sendLunarButtons(sock, chatId, quoted, bodyText, buttons) {
+  try {
+    const helper = require('@ryuu-reinzz/button-helper');
+    const sendFn = helper.sendInteractiveMessageV2 || helper.sendInteractiveMessage;
+    if (typeof sendFn === 'function') {
+      const sent = await sendFn(
+        sock,
+        chatId,
+        {
+          text: bodyText,
+          footer: 'LUNAR',
+          interactiveButtons: buttons
+        },
+        quoted ? { quoted } : undefined
+      );
+      rememberBotMsgId(sent?.key?.id);
+      return sent;
+    }
+  } catch (err) {
+    console.log('HELPER_ERR:', err?.message || err);
+  }
+
+  const fallbackLines = buttons.map((b, i) => {
+    try {
+      const parsed = JSON.parse(b.buttonParamsJson || '{}');
+      return `${i + 1}. ${parsed.display_text || 'زر'}`;
+    } catch (_) {
+      return `${i + 1}. زر`;
+    }
+  });
+  return safeSend(sock, chatId, { text: `${bodyText}\n${fallbackLines.join('\n')}` }, quoted);
 }
 
 function scheduleReconnect(delayMs = 3500) {
@@ -383,39 +422,12 @@ async function handleIncomingMessage(sock, msg) {
   if (isChatMuted(chatId)) return;
 
   if (text === '.تجربة') {
-    const bodyText = '*🌙هذا هو نتيجة التجربة🌙*';
     const buttons = [
       { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: 'تجربة 1', id: 'exp_1' }) },
       { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: 'تجربة 2', id: 'exp_2' }) },
       { name: 'quick_reply', buttonParamsJson: JSON.stringify({ display_text: 'تجربة 3', id: 'exp_3' }) }
     ];
-
-    try {
-      const helper = require('@ryuu-reinzz/button-helper');
-      const sendFn = helper.sendInteractiveMessageV2 || helper.sendInteractiveMessage;
-      const sent = await sendFn(
-        sock,
-        chatId,
-        {
-          text: bodyText,
-          footer: 'LUNAR',
-          interactiveButtons: buttons
-        },
-        { quoted: msg }
-      );
-      if (sent?.key?.id) {
-        botSentMsgIds.add(sent.key.id);
-        if (botSentMsgIds.size > 1500) botSentMsgIds.delete(botSentMsgIds.values().next().value);
-      }
-    } catch (err) {
-      console.log('HELPER_ERR:', err?.message || err);
-      await safeSend(
-        sock,
-        chatId,
-        { text: `${bodyText}\n1. تجربة 1\n2. تجربة 2\n3. تجربة 3` },
-        msg
-      );
-    }
+    await sendLunarButtons(sock, chatId, msg, '*🌙هذا هو نتيجة التجربة🌙*', buttons);
     return;
   }
 
@@ -766,16 +778,34 @@ async function startBot() {
       connectTimeoutMs: 60000
     });
     activeSock = sock;
+
+    if (!state.creds.registered && PAIRING_PHONE && !pairingRequested) {
+      pairingRequested = true;
+      setTimeout(async () => {
+        try {
+          const codeStr = await sock.requestPairingCode(PAIRING_PHONE);
+          console.log(`\nPAIR CODE (${PAIRING_PHONE}):`, codeStr, '\n');
+        } catch (err) {
+          pairingRequested = false;
+          console.log('PAIR_ERR:', err?.message || err);
+        }
+      }, 2500);
+    }
+
     sock.ev.on('creds.update', saveCreds);
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;
-      if (qr) { console.log('\n=== SCAN QR CODE ===\n'); qrcode.generate(qr, { small: true }); }
+      if (qr && state.creds.registered) {
+        console.log('\n=== SCAN QR CODE ===\n');
+        qrcode.generate(qr, { small: true });
+      }
       if (connection === 'close') {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
         if (statusCode === DisconnectReason.loggedOut) { isStarting = false; return; }
         scheduleReconnect(statusCode === 428 ? 12000 : 6000);
       } else if (connection === 'open') {
         isStarting = false;
+        pairingRequested = false;
         console.log('CONNECTED');
       }
     });
