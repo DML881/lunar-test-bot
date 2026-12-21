@@ -3392,6 +3392,41 @@ if (cmdText === '.اعادة تشغيل') {
   }, 500);
   return;
 }
+
+if (cmdText === '.تجربة') {
+  await reactWithEmoji(sock, chatId, msg, '🌙');
+
+  const bodyText = '*🌙هذه نتيجة التجربة🌙*';
+  const buttons = [
+    { buttonId: 'exp_1', buttonText: { displayText: 'تجربة 1' }, type: 1 },
+    { buttonId: 'exp_2', buttonText: { displayText: 'تجربة 2' }, type: 1 },
+    { buttonId: 'exp_3', buttonText: { displayText: 'تجربة 3' }, type: 1 }
+  ];
+
+  try {
+    await sock.sendMessage(
+      chatId,
+      {
+        text: bodyText,
+        footer: 'LUNAR',
+        buttons,
+        headerType: 1
+      },
+      { quoted: msg }
+    );
+  } catch (err) {
+    console.error('[EXP_BTN_ERR]', err);
+    await safeSend(
+      sock,
+      chatId,
+      {
+        text: `${bodyText}\n1. تجربة 1\n2. تجربة 2\n3. تجربة 3`
+      },
+      msg
+    );
+  }
+  return;
+}
   
   if (text === '.قفل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
