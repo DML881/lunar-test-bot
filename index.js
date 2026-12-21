@@ -3558,7 +3558,6 @@ if (cmdText === '.تجربة') {
   // ================= LUNAR COMMANDS MENU =================
 const fs = require('fs');
 const path = require('path');
-const baileysButtons = require('baileys-buttons');
 
 const DEFAULT_MOON_IMAGE =
   'https://images.unsplash.com/photo-1532693322450-2cb5c511067d?auto=format&fit=crop&w=1080&q=80';
