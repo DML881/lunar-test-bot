@@ -3239,14 +3239,49 @@ const yneesMatch = body.trim().match(/^\.تست\s+ينيس(?:\s+(\d+))?$/);
 if (yneesMatch) {
   const variant = yneesMatch[1] || '';
   const fileName = variant === '2' ? 'BD.mp4' : 'TML.mp4';
-  const videoPath = path.join(__dirname, 'TstCMDLB', fileName);
+  const candidateDirs = [
+  path.join(__dirname, 'TstCMDLB'),
+  path.join(__dirname, 'storage', 'shared', 'TstCMDLB'),
+  '/sdcard/TstCMDLB',
+  '/sdcard/Download',
+  '/sdcard/Movies',
+  '/sdcard/DCIM/Camera'
+];
 
-  if (!fs.existsSync(videoPath)) {
-    await sock.sendMessage(
-      chatId,
-      { text: `⚠️ الملف غير موجود: TstCMDLB/${fileName}` },
-      { quoted: msg }
-    );
+function findVideoInStorage(targetName, dirs, depth = 0) {
+  for (const dir of dirs) {
+    try {
+      if (!fs.existsSync(dir)) continue;
+      const direct = path.join(dir, targetName);
+      if (fs.existsSync(direct)) return direct;
+
+      if (depth < 2) {
+        const entries = fs.readdirSync(dir, { withFileTypes: true });
+        const subDirs = entries
+          .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+          .slice(0, 25)
+          .map((e) => path.join(dir, e.name));
+        const found = findVideoInStorage(targetName, subDirs, depth + 1);
+        if (found) return found;
+      }
+    } catch {
+      // تجاهل مجلدات مقفلة بالصلاحيات
+    }
+  }
+  return null;
+}
+
+const videoPath = findVideoInStorage(fileName, candidateDirs);
+
+if (!videoPath) {
+  await sock.sendMessage(
+    chatId,
+    { text: `⚠️ لم أجد ${fileName} في المشروع ولا في مجلدات الهاتف.` },
+    { quoted: msg }
+  );
+  return;
+}
+
     return;
   }
 
