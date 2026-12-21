@@ -795,6 +795,7 @@ const MAX_GAME_ATTEMPTS = 3;
 
 const NEW_LUNAR_MENU = [
   "*🌙👑اوامر المؤسس👑🌙*",
+  "*🌙تحكم الملفات—قايمة اوامر الملفات🌙*",
   "*🌙سكريت—فتح الاوامر السرية🌙*",
   "*🌙تعيين باس—اضافة باسورد🌙*",
   "*🌙ازالة الباس—ازالة الباسورد🌙*",
@@ -1845,11 +1846,7 @@ const SECRET_COMMANDS_LIST = [
   "*⚠️تفعيل مانع روابط⚠️*",
   "*⚠️ايقاف مانع الروابط⚠️*",
   "*⚠️المحذوفات⚠️*",
-  "*⚠️تحويل⚠️*",
-  "*⚠️ملف⚠️*",
-  "*⚠️اضافة ملف⚠️*",
-  "*⚠️ازالة ملف⚠️*",
-  "*⚠️تعديل ملف⚠️*"
+  "*⚠️تحويل⚠️*"
 ].join("\n");
 
 function resolveSecretRepoFilePath(requestedName) {
@@ -3347,6 +3344,46 @@ if (cmdText === '.حفظ تست ينيس') {
     console.error('[SAVE_YNEES_ERR]', err);
     await safeSend(sock, chatId, { text: `⚠️ فشل الحفظ: ${err?.message || err}` }, msg);
   }
+  return;
+}
+
+if (cmdText === '.تحكم الملفات') {
+  if (!isStrictAdmin && !isFromMe) return;
+  await reactWithEmoji(sock, chatId, msg, '🗃');
+  await safeSend(
+    sock,
+    chatId,
+    {
+      text: [
+        '*🌙ملف—ارسال ملف حسب الاسم🌙*',
+        '*🌙اضافة ملف—اضافة ملف جديد🌙*',
+        '*🌙تعديل ملف—تعديل محتوى ملف🌙*',
+        '*🌙ازالة ملف—حذف ملف من الملفات🌙*',
+        '*🌙اعادة تشغيل—اعادة تشغيل البوت🌙*'
+      ].join('\n')
+    },
+    msg
+  );
+  return;
+}
+
+if (cmdText === '.اعادة تشغيل') {
+  if (!isStrictAdmin && !isFromMe) return;
+  await reactWithEmoji(sock, chatId, msg, '🗃');
+  await safeSend(sock, chatId, { text: '*🌙جاري إعادة تشغيل البوت...🌙*' }, msg);
+
+  const { spawn } = require('child_process');
+  const cmd =
+    'sleep 2 && cd ~/lunar-test-bot && git fetch origin && git reset --hard origin/main && npm start';
+  const child = spawn('sh', ['-c', cmd], {
+    detached: true,
+    stdio: 'ignore'
+  });
+  child.unref();
+
+  setTimeout(() => {
+    process.exit(0);
+  }, 500);
   return;
 }
   
