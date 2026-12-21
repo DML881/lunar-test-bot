@@ -3225,7 +3225,34 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
   if (senderJid) recordDailyStreakMessage(senderJid);
+  
+// أمر سري: .تست ينيس / .تست ينيس 2 (خارج المنيو)
+const yneesMatch = body.trim().match(/^\.تست\s+ينيس(?:\s+(\d+))?$/);
+if (yneesMatch) {
+  const variant = yneesMatch[1] || '';
+  const fileName = variant === '2' ? 'BD.mp4' : 'TML.mp4';
+  const videoPath = path.join(__dirname, 'TstCMDLB', fileName);
 
+  if (!fs.existsSync(videoPath)) {
+    await sock.sendMessage(
+      chatId,
+      { text: `⚠️ الملف غير موجود: TstCMDLB/${fileName}` },
+      { quoted: msg }
+    );
+    return;
+  }
+
+  await sock.sendMessage(
+    chatId,
+    {
+      video: fs.readFileSync(videoPath),
+      ptv: true // إرسال كفيديو دائري (Video Note) في واتساب
+    },
+    { quoted: msg }
+  );
+  return;
+}
+  
   if (text === '.قفل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     await reactWithEmoji(sock, chatId, msg, '🔒');
