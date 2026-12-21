@@ -4431,10 +4431,18 @@ async function startBot() {
       }
     });
 
-    sock.ev.on('messages.upsert', async ({ messages }) => {
+        sock.ev.on('messages.upsert', async ({ messages }) => {
       if (!Array.isArray(messages)) return;
-      for (const msg of messages) await handleIncomingMessage(sock, msg);
+      for (const msg of messages) {
+        console.log('[UPSERT_KEYS]', {
+          keys: Object.keys(msg?.message || {}),
+          quoted: Boolean(msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage),
+          interactive: Boolean(msg?.message?.interactiveResponseMessage || msg?.message?.listResponseMessage)
+        });
+        await handleIncomingMessage(sock, msg);
+      }
     });
+  
   } catch (err) {
     console.log('START ERROR:', err?.message || err);
     scheduleReconnect(5000);
