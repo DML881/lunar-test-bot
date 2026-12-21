@@ -3393,35 +3393,40 @@ if (cmdText === '.اعادة تشغيل') {
   return;
 }
 
+const baileysButtons = require('baileys-buttons');
+
 if (cmdText === '.تجربة') {
   await reactWithEmoji(sock, chatId, msg, '🌙');
 
   const bodyText = '*🌙هذه نتيجة التجربة🌙*';
   const buttons = [
-    { buttonId: 'exp_1', buttonText: { displayText: 'تجربة 1' }, type: 1 },
-    { buttonId: 'exp_2', buttonText: { displayText: 'تجربة 2' }, type: 1 },
-    { buttonId: 'exp_3', buttonText: { displayText: 'تجربة 3' }, type: 1 }
+    baileysButtons.quickReply('تجربة 1', 'exp_1'),
+    baileysButtons.quickReply('تجربة 2', 'exp_2'),
+    baileysButtons.quickReply('تجربة 3', 'exp_3')
   ];
 
   try {
-    await sock.sendMessage(
-      chatId,
-      {
+    if (typeof baileysButtons.sendInteractive === 'function') {
+      await baileysButtons.sendInteractive(sock, chatId, {
         text: bodyText,
         footer: 'LUNAR',
         buttons,
-        headerType: 1
-      },
-      { quoted: msg }
-    );
+        quoted: msg
+      });
+    } else {
+      await baileysButtons.sendButtons(sock, chatId, {
+        text: bodyText,
+        footer: 'LUNAR',
+        buttons,
+        quoted: msg
+      });
+    }
   } catch (err) {
     console.error('[EXP_BTN_ERR]', err);
     await safeSend(
       sock,
       chatId,
-      {
-        text: `${bodyText}\n1. تجربة 1\n2. تجربة 2\n3. تجربة 3`
-      },
+      { text: `${bodyText}\n1. تجربة 1\n2. تجربة 2\n3. تجربة 3` },
       msg
     );
   }
