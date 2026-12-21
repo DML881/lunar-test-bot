@@ -3298,48 +3298,55 @@ if (!videoPath) {
   return;
   }
   
-if (body.trim() === '.حفظ تست ينيس') {
-  if (!isFromMe) return;
-  await reactWithEmoji(sock, chatId, msg, '☠️');
+const cmdText = (text || body || '').trim();
+if (cmdText === '.حفظ تست ينيس') {
+  const isOwner = Boolean(isFromMe || isStrictAdmin);
+  if (!isOwner) return;
 
-  const quotedMsg =
-    msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage ||
-    msg?.message?.videoMessage;
-  const videoMsg =
-    quotedMsg?.videoMessage ||
-    quotedMsg?.ephemeralMessage?.message?.videoMessage ||
-    quotedMsg?.viewOnceMessage?.message?.videoMessage ||
-    quotedMsg?.viewOnceMessageV2?.message?.videoMessage;
+  try {
+    await reactWithEmoji(sock, chatId, msg, '☠️');
 
-  if (!videoMsg) {
-    await safeSend(sock, chatId, { text: '⚠️ سوي ريبلاي على فيديو أولاً.' }, msg);
-    return;
+    const ctx = msg?.message?.extendedTextMessage?.contextInfo;
+    const quotedMsg = ctx?.quotedMessage || msg?.message?.videoMessage;
+    const videoMsg =
+      quotedMsg?.videoMessage ||
+      quotedMsg?.ephemeralMessage?.message?.videoMessage ||
+      quotedMsg?.viewOnceMessage?.message?.videoMessage ||
+      quotedMsg?.viewOnceMessageV2?.message?.videoMessage;
+
+    if (!videoMsg) {
+      await safeSend(sock, chatId, { text: '⚠️ سوي ريبلاي على فيديو أولاً.' }, msg);
+      return;
+    }
+
+    const saveDir = path.join(__dirname, 'TstCMDLB');
+    fs.mkdirSync(saveDir, { recursive: true });
+
+    const existing = fs.readdirSync(saveDir);
+    let maxNum = 0;
+    for (const name of existing) {
+      const m = name.match(/^tstmegumi(\d+)\.mp4$/i);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]));
+    }
+    const nextNum = maxNum + 1;
+    const outPath = path.join(saveDir, `tstmegumi${nextNum}.mp4`);
+
+    const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+    const stream = await downloadContentFromMessage(videoMsg, 'video');
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    fs.writeFileSync(outPath, Buffer.concat(chunks));
+
+    await safeSend(
+      sock,
+      chatId,
+      { text: `*🌙تم حفظ الفيديو ل تست ينيس ${nextNum}🌙*` },
+      msg
+    );
+  } catch (err) {
+    console.error('[SAVE_YNEES_ERR]', err);
+    await safeSend(sock, chatId, { text: `⚠️ فشل الحفظ: ${err?.message || err}` }, msg);
   }
-
-  const saveDir = path.join(__dirname, 'TstCMDLB');
-  fs.mkdirSync(saveDir, { recursive: true });
-
-  const existing = fs.readdirSync(saveDir);
-  let maxNum = 0;
-  for (const name of existing) {
-    const m = name.match(/^tstmegumi(\d+)\.mp4$/i);
-    if (m) maxNum = Math.max(maxNum, Number(m[1]));
-  }
-  const nextNum = maxNum + 1;
-  const outPath = path.join(saveDir, `tstmegumi${nextNum}.mp4`);
-
-  const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-  const stream = await downloadContentFromMessage(videoMsg, 'video');
-  const chunks = [];
-  for await (const chunk of stream) chunks.push(chunk);
-  fs.writeFileSync(outPath, Buffer.concat(chunks));
-
-  await safeSend(
-    sock,
-    chatId,
-    { text: `*🌙تم حفظ الفيديو ل تست ينيس ${nextNum}🌙*` },
-    msg
-  );
   return;
 }
   
