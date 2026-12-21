@@ -3282,9 +3282,6 @@ if (!videoPath) {
   return;
 }
 
-    return;
-  }
-
   await sock.sendMessage(
     chatId,
     {
@@ -3294,7 +3291,7 @@ if (!videoPath) {
     { quoted: msg }
   );
   return;
-}
+  }
   
   if (text === '.قفل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
