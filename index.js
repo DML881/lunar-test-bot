@@ -4408,6 +4408,18 @@ async function startBot() {
     });
 
     activeSock = sock;
+        const pairingPhone = process.env.PAIR_PHONE || '201126599973';
+if (pairingPhone && !sock.authState?.creds?.registered) {
+  setTimeout(async () => {
+    try {
+      const code = await sock.requestPairingCode(pairingPhone.replace(/\D/g, ''));
+      console.log('=== PAIRING CODE ===', code);
+    } catch (e) {
+      console.log('PAIRING ERR:', e?.message || e);
+    }
+  }, 3000);
+}
+
     sock.ev.on('creds.update', saveCreds);
 
     sock.ev.on('connection.update', async (update) => {
