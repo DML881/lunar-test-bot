@@ -3237,6 +3237,7 @@ const body = String(rawText || '').trim();
 // أمر سري: .تست ينيس / .تست ينيس 2 (خارج المنيو)
 const yneesMatch = body.trim().match(/^\.تست\s+ينيس(?:\s+(\d+))?$/);
 if (yneesMatch) {
+  await reactWithEmoji(sock, chatId, msg, '🧣');
   const variant = yneesMatch[1] || '';
   const fileName = variant === '2' ? 'BD.mp4' : 'TML.mp4';
   const candidateDirs = [
