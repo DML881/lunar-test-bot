@@ -3202,6 +3202,14 @@ async function handleIncomingMessage(sock, msg) {
       text: '*🌙اكتب .مود اسم مثلا: .مود النقابة🌙*\n*🌙المودات: النقابة/الاساسي🌙*'
     }, msg);
   }
+  
+const rawText =
+  msg?.message?.conversation ||
+  msg?.message?.extendedTextMessage?.text ||
+  msg?.message?.imageMessage?.caption ||
+  msg?.message?.videoMessage?.caption ||
+  '';
+const body = String(rawText || '').trim();
 
   if (text) console.log("[MSG]", { fromMe: isFromMe, chatId, mode: currentMode, isStrictAdmin, text });
 
