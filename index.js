@@ -3431,6 +3431,44 @@ if (cmdText === '.تجربة') {
   }
   return;
 }
+
+  if (cmdText === '.تجربة قايمة') {
+  await reactWithEmoji(sock, chatId, msg, '🌙');
+
+  const bodyText = '*🌙اختر من قائمة Lunar🌙*';
+  const sections = [
+    {
+      title: 'Lunar Options',
+      rows: [
+        { title: 'Lunar🌙', rowId: 'lunar_moon', description: 'خيار القمر المضيء' },
+        { title: 'Lunar🌚', rowId: 'lunar_dark_face', description: 'خيار القمر الداكن' },
+        { title: 'Lunar🌑', rowId: 'lunar_new_moon', description: 'خيار المحاق' }
+      ]
+    }
+  ];
+
+  try {
+    await baileysButtons.sendList(sock, chatId, {
+      text: bodyText,
+      footer: 'LUNAR',
+      title: 'Lunar Menu',
+      buttonText: 'Lunar Test List',
+      sections,
+      quoted: msg
+    });
+  } catch (err) {
+    console.error('[LIST_ERR]', err);
+    await safeSend(
+      sock,
+      chatId,
+      {
+        text: `${bodyText}\n1. Lunar🌙\n2. Lunar🌚\n3. Lunar🌑`
+      },
+      msg
+    );
+  }
+  return;
+}
   
   if (text === '.قفل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
