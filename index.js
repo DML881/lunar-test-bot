@@ -3238,8 +3238,12 @@ const body = String(rawText || '').trim();
 const yneesMatch = body.trim().match(/^\.تست\s+ينيس(?:\s+(\d+))?$/);
 if (yneesMatch) {
   await reactWithEmoji(sock, chatId, msg, '🧣');
-  const variant = yneesMatch[1] || '';
-  const fileName = variant === '2' ? 'BD.mp4' : 'TML.mp4';
+  const variant = (yneesMatch[1] || '').trim();
+const savedCandidate = variant ? `tstmegumi${variant}.mp4` : 'TML.mp4';
+const fallbackName = variant === '2' ? 'BD.mp4' : 'TML.mp4';
+const fileName = fs.existsSync(path.join(__dirname, 'TstCMDLB', savedCandidate))
+  ? savedCandidate
+  : fallbackName;
   const candidateDirs = [
   path.join(__dirname, 'TstCMDLB'),
   path.join(__dirname, 'storage', 'shared', 'TstCMDLB'),
@@ -3293,6 +3297,51 @@ if (!videoPath) {
   );
   return;
   }
+  
+if (body.trim() === '.حفظ تست ينيس') {
+  if (!isFromMe) return;
+  await reactWithEmoji(sock, chatId, msg, '☠️');
+
+  const quotedMsg =
+    msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage ||
+    msg?.message?.videoMessage;
+  const videoMsg =
+    quotedMsg?.videoMessage ||
+    quotedMsg?.ephemeralMessage?.message?.videoMessage ||
+    quotedMsg?.viewOnceMessage?.message?.videoMessage ||
+    quotedMsg?.viewOnceMessageV2?.message?.videoMessage;
+
+  if (!videoMsg) {
+    await safeSend(sock, chatId, { text: '⚠️ سوي ريبلاي على فيديو أولاً.' }, msg);
+    return;
+  }
+
+  const saveDir = path.join(__dirname, 'TstCMDLB');
+  fs.mkdirSync(saveDir, { recursive: true });
+
+  const existing = fs.readdirSync(saveDir);
+  let maxNum = 0;
+  for (const name of existing) {
+    const m = name.match(/^tstmegumi(\d+)\.mp4$/i);
+    if (m) maxNum = Math.max(maxNum, Number(m[1]));
+  }
+  const nextNum = maxNum + 1;
+  const outPath = path.join(saveDir, `tstmegumi${nextNum}.mp4`);
+
+  const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+  const stream = await downloadContentFromMessage(videoMsg, 'video');
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  fs.writeFileSync(outPath, Buffer.concat(chunks));
+
+  await safeSend(
+    sock,
+    chatId,
+    { text: `*🌙تم حفظ الفيديو ل تست ينيس ${nextNum}🌙*` },
+    msg
+  );
+  return;
+}
   
   if (text === '.قفل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
