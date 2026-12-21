@@ -3556,9 +3556,6 @@ if (cmdText === '.تجربة') {
   }
 
   // ================= LUNAR COMMANDS MENU =================
-const fs = require('fs');
-const path = require('path');
-
 const DEFAULT_MOON_IMAGE =
   'https://images.unsplash.com/photo-1532693322450-2cb5c511067d?auto=format&fit=crop&w=1080&q=80';
 
@@ -3674,12 +3671,56 @@ function resolveLunarMenuKey(rawInput = '') {
   if (!cleaned) return null;
 
   if (cleaned === LUNAR_MENUS.founder.id || cleaned.includes('اوامر المؤسس')) return 'founder';
-  if (cleaned === LUNAR_MENUS.admin.id || cleaned.includes('اوامر الادمن') || cleaned.includes('اوامر الأدمن')) {
+  if (
+    cleaned === LUNAR_MENUS.admin.id ||
+    cleaned.includes('اوامر الادمن') ||
+    cleaned.includes('اوامر الأدمن')
+  ) {
     return 'admin';
   }
   if (cleaned === LUNAR_MENUS.games.id || cleaned.includes('اوامر الالعاب')) return 'games';
-  if (cleaned === LUNAR_MENUS.everyone.id || cleaned.includes('اوامر الكل') || cleaned.includes('اوامر للكل')) {
+  if (
+    cleaned === LUNAR_MENUS.everyone.id ||
+    cleaned.includes('اوامر الكل') ||
+    cleaned.includes('اوامر للكل')
+  ) {
     return 'everyone';
+  }
+  return null;
+}
+
+function extractLunarSelection(msg, cmdText = '') {
+  const m = msg?.message || {};
+
+  const fromHelper =
+    typeof baileysButtons?.getListReplyId === 'function'
+      ? baileysButtons.getListReplyId(msg)
+      : typeof baileysButtons?.getButtonReplyId === 'function'
+        ? baileysButtons.getButtonReplyId(msg)
+        : '';
+
+  const listRowId = m?.listResponseMessage?.singleSelectReply?.selectedRowId || '';
+  const listTitle = m?.listResponseMessage?.title || '';
+
+  let flowId = '';
+  const rawParams = m?.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
+  if (rawParams) {
+    try {
+      const parsed = JSON.parse(rawParams);
+      flowId = parsed?.id || parsed?.rowId || parsed?.selectedId || '';
+    } catch (_) {}
+  }
+
+  const quotedText =
+    m?.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
+    m?.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
+    m?.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
+    '';
+
+  const candidates = [fromHelper, flowId, listRowId, listTitle, cmdText, quotedText];
+  for (const cand of candidates) {
+    const key = resolveLunarMenuKey(cand);
+    if (key) return { key, source: cand };
   }
   return null;
 }
@@ -3742,6 +3783,35 @@ if (cmdText === '.اوامر') {
     );
   }
   return;
+}
+
+// 2) التقاط اختيار القائمة أو الريبلاي على أي قسم من الأقسام الأربعة
+const lunarPicked = extractLunarSelection(msg, cmdText);
+if (lunarPicked) {
+  const hasInteractiveReply = Boolean(
+    msg?.message?.listResponseMessage ||
+      msg?.message?.interactiveResponseMessage ||
+      (typeof baileysButtons?.getListReplyId === 'function' && baileysButtons.getListReplyId(msg))
+  );
+  const quotedText =
+    msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
+    msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
+    msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
+    '';
+  const isExplicitMenuText = [
+    'اوامر المؤسس',
+    'اوامر الادمن',
+    'اوامر الأدمن',
+    'اوامر الالعاب',
+    'اوامر الكل',
+    'اوامر للكل',
+    'lunar_menu_'
+  ].some((k) => String(cmdText || '').includes(k));
+
+  if (hasInteractiveReply || quotedText || isExplicitMenuText) {
+    await sendLunarSubMenu(sock, chatId, msg, lunarPicked.key);
+    return;
+  }
 }
 
 // 2) التقاط اختيار القائمة أو الريبلاي على أي قسم من الأقسام الأربعة
