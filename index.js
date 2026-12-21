@@ -3398,11 +3398,10 @@ const baileysButtons = require('baileys-buttons');
 if (cmdText === '.تجربة') {
   await reactWithEmoji(sock, chatId, msg, '🌙');
 
-  const bodyText = '*🌙هذه نتيجة التجربة🌙*';
+  const bodyText = '*🌙وش افضل انمي؟؟🌙*';
   const buttons = [
-    baileysButtons.quickReply('تجربة 1', 'exp_1'),
-    baileysButtons.quickReply('تجربة 2', 'exp_2'),
-    baileysButtons.quickReply('تجربة 3', 'exp_3')
+    baileysButtons.quickReply('جوجوتسو كايسن', 'Jujutsu Kaisen'),
+    baileysButtons.quickReply('قاتل الشياطين', 'Demon Slayer'),
   ];
 
   try {
