@@ -3555,14 +3555,223 @@ if (cmdText === '.تجربة') {
     return void await handleLunarImagesCommand(sock, chatId, msg, imgQuery);
   }
 
-  if (text === ".اوامر" || text === ".أوامر") {
-    await reactWithEmoji(sock, chatId, msg, '📜');
-    const imgBuf = getStrictMoonBuffer();
-    if (imgBuf) {
-      return void await safeSend(sock, chatId, { image: imgBuf, caption: NEW_LUNAR_MENU }, msg);
-    }
-    return void await safeSend(sock, chatId, { text: NEW_LUNAR_MENU }, msg);
+  // ================= LUNAR COMMANDS MENU =================
+const fs = require('fs');
+const path = require('path');
+const baileysButtons = require('baileys-buttons');
+
+const DEFAULT_MOON_IMAGE =
+  'https://images.unsplash.com/photo-1532693322450-2cb5c511067d?auto=format&fit=crop&w=1080&q=80';
+
+const LUNAR_MENUS = {
+  founder: {
+    id: 'lunar_menu_founder',
+    title: '👑اوامر المؤسس👑',
+    emoji: '👑',
+    text: [
+      '*🌙👑اوامر المؤسس👑🌙*',
+      '*🌙تحكم الملفات—قايمة اوامر الملفات🌙*',
+      '*🌙قفل فوز—قفل احتساب الفوز للكل🌙*',
+      '*🌙فتح فوز—فتح احتساب الفوز للكل🌙*',
+      '*🌙اضافة فوز—اضافة عدد انتصارات🌙*',
+      '*🌙خصم فوز—خصم عدد انتصارات🌙*',
+      '*🌙اضافة ستريك—اضافة عدد ستريك🌙*',
+      '*🌙خصم ستريك—خصم عدد ستريك🌙*',
+      '*🌙تفعيل مانع روابط—مانع روابط🌙*',
+      '*🌙ايقاف مانع الروابط—ايقاف المانع🌙*',
+      '*🌙المحذوفات—اخر رسايل محذوفة🌙*',
+      '*🌙تحويل—تحويل نص لصوت والعكس🌙*'
+    ].join('\n')
+  },
+  admin: {
+    id: 'lunar_menu_admin',
+    title: '🛡اوامر الادمن🛡',
+    emoji: '🛡',
+    text: [
+      '*🌙🛡اوامر الأدمن🛡🌙*',
+      '*🌙تست—تأكيد ان البوت شغال🌙*',
+      '*🌙فلوس رقم—اضافة للادمن🌙*',
+      '*🌙خصم رقم—خصم من الادمن🌙*',
+      '*🌙حظر @شخص—حظر شخص🌙*',
+      '*🌙فك @شخص—فك حظر🌙*',
+      '*🌙حظر—حظر الكل من الالعاب🌙*',
+      '*🌙فك—فك حظر الكل من الالعاب🌙*',
+      '*🌙اشراف @شخص—اشراف حد🌙*',
+      '*🌙تنزيل @شخص—تنزيل حد🌙*',
+      '*🌙ايقاف—ايقاف البوت🌙*',
+      '*🌙تشغيل—تشغيل البوت🌙*',
+      '*🌙صورة بوت—حفظ صورة البوت🌙*',
+      '*🌙صورة @شخص—حفظ صورة🌙*',
+      '*🌙صورة—حفظ صورة للادمن🌙*',
+      '*🌙لقب @شخص اسم—حفظ لقب🌙*',
+      '*🌙لقب اسم—حفظ لقب للادمن🌙*',
+      '*🌙فلوس رقم شخص—فلوس لشخص🌙*',
+      '*🌙خصم رقم @شخص—خصم لشخص🌙*',
+      '*🌙انذار @شخص—اعطاء انذار🌙*',
+      '*🌙خصم انذار @شخص—خصم انذار🌙*',
+      '*🌙طرد @شخص—طرد شخص🌙*',
+      '*🌙طرد @الكل—طرد الكل🌙*',
+      '*🌙رتبة @شخص اسم—حفظ رتبة🌙*',
+      '*🌙رتبة اسم—حفظ رتبة للادمن🌙*',
+      '*🌙بروفايل @شخص—بروفايل شخص🌙*',
+      '*🌙القاب—منشن الكل مع القابهم🌙*',
+      '*🌙فتح—فتح الشات للكل🌙*',
+      '*🌙قفل—قفل الشات للاعضاء🌙*',
+      '*🌙منشن—منشن الكل🌙*',
+      '*🌙اغنية اسم—معلومات اغنية🌙*',
+      '*🌙صور اسم—عشر صور للطلب🌙*',
+      '*🌙سويتش—فتح مود الAI🌙*'
+    ].join('\n')
+  },
+  games: {
+    id: 'lunar_menu_games',
+    title: '🎮اوامر الالعاب🎮',
+    emoji: '🎮',
+    text: [
+      '*🌙🎮اوامر الالعاب🎮🌙*',
+      '*🌙تفكيك—تفكيك اسم شخصية🌙*',
+      '*🌙تركيب—تركيب اسم شخصية🌙*',
+      '*🌙اعلام—علم دولة عشوائي🌙*',
+      '*🌙سؤال—فزورة عشوائية🌙*',
+      '*🌙كتابة—حكمة عشوائية🌙*',
+      '*🌙العاب—قايمة الالعاب🌙*',
+      '*🌙شرح—شرح الالعاب🌙*'
+    ].join('\n')
+  },
+  everyone: {
+    id: 'lunar_menu_everyone',
+    title: '🧢اوامر الكل🧢',
+    emoji: '🧢',
+    text: [
+      '*🌙🧢اوامر للكل🧢🌙*',
+      '*🌙اوامر—معرفة الاوامر🌙*',
+      '*🌙بروفايل—فتح بروفايلك🌙*',
+      '*🌙منح @شخص—منح شخص🌙*',
+      '*🌙متجر—عرض متجر البوت🌙*',
+      '*🌙حقيبة—عرض حقيبتك🌙*'
+    ].join('\n')
   }
+};
+
+function getLunarBotMedia() {
+  const candidates = [
+    path.join(process.cwd(), 'media', 'bot_avatar.jpg'),
+    path.join(process.cwd(), 'media', 'bot_avatar.png'),
+    path.join(process.cwd(), 'media', 'bot.jpg'),
+    path.join(process.cwd(), 'bot_avatar.jpg'),
+    path.join(process.cwd(), 'bot_image.jpg')
+  ];
+
+  for (const filePath of candidates) {
+    if (fs.existsSync(filePath)) {
+      return { image: fs.readFileSync(filePath) };
+    }
+  }
+  return { image: { url: DEFAULT_MOON_IMAGE } };
+}
+
+function resolveLunarMenuKey(rawInput = '') {
+  const cleaned = String(rawInput).trim();
+  if (!cleaned) return null;
+
+  if (cleaned === LUNAR_MENUS.founder.id || cleaned.includes('اوامر المؤسس')) return 'founder';
+  if (cleaned === LUNAR_MENUS.admin.id || cleaned.includes('اوامر الادمن') || cleaned.includes('اوامر الأدمن')) {
+    return 'admin';
+  }
+  if (cleaned === LUNAR_MENUS.games.id || cleaned.includes('اوامر الالعاب')) return 'games';
+  if (cleaned === LUNAR_MENUS.everyone.id || cleaned.includes('اوامر الكل') || cleaned.includes('اوامر للكل')) {
+    return 'everyone';
+  }
+  return null;
+}
+
+async function sendLunarSubMenu(sock, chatId, msg, menuKey) {
+  const menu = LUNAR_MENUS[menuKey];
+  if (!menu) return;
+
+  await reactWithEmoji(sock, chatId, msg, menu.emoji);
+  const mediaPayload = getLunarBotMedia();
+
+  try {
+    await sock.sendMessage(
+      chatId,
+      {
+        ...mediaPayload,
+        caption: menu.text
+      },
+      { quoted: msg }
+    );
+  } catch (err) {
+    console.error('[LUNAR_SUBMENU_IMG_ERR]', err);
+    await safeSend(sock, chatId, { text: menu.text }, msg);
+  }
+}
+
+// 1) أمر .اوامر -> قائمة Lunar Commands Menu
+if (cmdText === '.اوامر') {
+  await reactWithEmoji(sock, chatId, msg, '🌙');
+
+  const sections = [
+    {
+      title: 'أقسام البوت',
+      rows: [
+        { title: LUNAR_MENUS.founder.title, id: LUNAR_MENUS.founder.id, description: 'عرض أوامر المؤسس' },
+        { title: LUNAR_MENUS.admin.title, id: LUNAR_MENUS.admin.id, description: 'عرض أوامر الأدمن' },
+        { title: LUNAR_MENUS.games.title, id: LUNAR_MENUS.games.id, description: 'عرض أوامر الألعاب' },
+        { title: LUNAR_MENUS.everyone.title, id: LUNAR_MENUS.everyone.id, description: 'عرض أوامر الكل' }
+      ]
+    }
+  ];
+
+  try {
+    const listBtn = baileysButtons.singleSelectButton('Lunar Commands Menu', sections);
+    await baileysButtons.sendInteractive(sock, chatId, {
+      text: '*🌙اختر قسم الأوامر من القائمة🌙*',
+      footer: 'LUNAR',
+      buttons: [listBtn],
+      quoted: msg
+    });
+  } catch (err) {
+    console.error('[LUNAR_CMD_MENU_ERR]', err);
+    await safeSend(
+      sock,
+      chatId,
+      {
+        text: '*🌙Lunar Commands Menu🌙*\n1. 👑اوامر المؤسس👑\n2. 🛡اوامر الادمن🛡\n3. 🎮اوامر الالعاب🎮\n4. 🧢اوامر الكل🧢'
+      },
+      msg
+    );
+  }
+  return;
+}
+
+// 2) التقاط اختيار القائمة أو الريبلاي على أي قسم من الأقسام الأربعة
+const selectedListId =
+  typeof baileysButtons.getListReplyId === 'function'
+    ? baileysButtons.getListReplyId(msg)
+    : '';
+const quotedText =
+  msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage?.conversation ||
+  msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage?.extendedTextMessage?.text ||
+  msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
+  '';
+
+const matchedMenuKey =
+  resolveLunarMenuKey(selectedListId) ||
+  resolveLunarMenuKey(cmdText) ||
+  resolveLunarMenuKey(quotedText);
+
+if (
+  matchedMenuKey &&
+  (selectedListId ||
+    quotedText ||
+    ['اوامر المؤسس', 'اوامر الادمن', 'اوامر الأدمن', 'اوامر الالعاب', 'اوامر الكل'].some((k) =>
+      cmdText.includes(k)
+    ))
+) {
+  await sendLunarSubMenu(sock, chatId, msg, matchedMenuKey);
+  return;
+}
 
   if (text === '.اغنية' || text.startsWith('.اغنية')) {
     if (isGuild) await reactWithEmoji(sock, chatId, msg, '🎧');
