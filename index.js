@@ -2734,7 +2734,8 @@ if (text === '.شراء' || text.startsWith('.شراء ')) {
       text,
       senderJid,
       getUserProfile,
-      savePersistentData
+      savePersistentData,
+      isStrictAdmin
     });
 
     return handled;
@@ -2776,7 +2777,6 @@ if (text === '.شراء' || text.startsWith('.شراء ')) {
   return true;
 }
 
-
 // .استعمال
 if (text === '.استعمال' || text.startsWith('.استعمال ')) {
   const itemName = text.slice('.استعمال'.length).trim();
@@ -2789,7 +2789,8 @@ if (text === '.استعمال' || text.startsWith('.استعمال ')) {
       text,
       senderJid,
       getUserProfile,
-      savePersistentData
+      savePersistentData,
+      isStrictAdmin
     });
 
     return handled;
@@ -2954,7 +2955,7 @@ if (text === '.استعمال' || text.startsWith('.استعمال ')) {
   }
 }
 
- return false;
+return false;
 }
 
 function getMessageText(msg) {
