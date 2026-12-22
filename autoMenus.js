@@ -100,7 +100,7 @@ function getMessageText(message) {
 
 async function handleAutoMenus(sock, message) {
   try {
-    if (!message?.key || message.key.fromMe) return false;
+    if (!message?.key) return false;
 
     const text = getMessageText(message);
     if (!text) return false;
