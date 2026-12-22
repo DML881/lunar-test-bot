@@ -2722,218 +2722,60 @@ async function handleLunarShopCommands(sock, chatId, msg, senderJid, text) {
     return true;
   }
 
-  // .شراء
-  if (text === '.شراء' || text.startsWith('.شراء ')) {
-    const itemName = text.slice('.شراء'.length).trim();
-    const item = LUNAR_SHOP_ITEMS.find((i) => i.name === itemName);
-    if (!item) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود🌙*' }, msg);
-      return true;
-    }
-    if (item.maintenance) {
-      await safeSend(sock, chatId, { text: '*🌙هذا المنتج تحت الصيانة🌙*' }, msg);
-      return true;
-    }
-    const profile = getUserProfile(senderJid);
-    const isInf = isUserInfiniteMoney(profile);
-    const bal = toBigIntSafe(profile.money);
-    const priceBig = BigInt(item.price);
+// .شراء
+if (text === '.شراء' || text.startsWith('.شراء ')) {
+  const itemName = text.slice('.شراء'.length).trim();
 
-    if (!isInf && bal < priceBig) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙ليس معك مال كافي🌙*' }, msg);
-      return true;
-    }
+  // تشغيل نظام بطاقة الحظ
+  if (itemName === 'بطاقة الحظ') {
+    const handled = await handleLuckyCard({
+      sock,
+      msg,
+      text,
+      senderJid,
+      getUserProfile,
+      savePersistentData
+    });
 
-    if (!isInf) {
-      profile.money = (bal - priceBig).toString();
-    }
-    addItemToUserBag(profile, item.name, 1);
-    savePersistentData();
+    return handled;
+  }
 
-    await reactWithEmoji(sock, chatId, msg, '💸');
-    await safeSend(sock, chatId, { text: `*🌙تم شراء ${item.name}🌙*` }, msg);
+  const item = LUNAR_SHOP_ITEMS.find((i) => i.name === itemName);
+
+  if (!item) {
+    await reactWithEmoji(sock, chatId, msg, '❌');
+    await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود🌙*' }, msg);
     return true;
   }
 
-  // .استعمال
-  if (text === '.استعمال' || text.startsWith('.استعمال ')) {
-    const itemName = text.slice('.استعمال'.length).trim();
-    if (itemName === 'بطاقة الحظ') {
-  const handled = await handleLuckyCard({
-    sock,
-    msg,
-    text,
-    senderJid,
-    getUserProfile,
-    savePersistentData
-  });
-
-  return handled;
-    }
-    
-    const item = LUNAR_SHOP_ITEMS.find((i) => i.name === itemName);
-
-    if (item?.maintenance) {
-      await safeSend(sock, chatId, { text: '*🌙هذا المنتج تحت الصيانة🌙*' }, msg);
-      return true;
-    }
-
-    const profile = getUserProfile(senderJid);
-    if (!profile.bag || !profile.bag[itemName] || Number(profile.bag[itemName]) <= 0) {
-      await reactWithEmoji(sock, chatId, msg, '❌');
-      await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود معك🌙*' }, msg);
-      return true;
-    }
-
-    // خصم المنتج فوراً أول ما يكتب الأمر
-    removeItemFromUserBag(profile, itemName, 1);
-    savePersistentData();
-
-    const actionKey = getShopActionKey(chatId, senderJid);
-
-    switch (itemName) {
-      case 'طلب ملصقات': {
-        await reactWithEmoji(sock, chatId, msg, '✨');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          { text: '*🌙تم استعمال طلب ملصقات🌙*\n*🌙اكتب اسم الطلب بالرد على هذه الرسالة🌙*' },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'sticker_request',
-          botMsgId: sent?.key?.id || null
-        });
-        return true;
-      }
-
-      case 'تغيير اللقب': {
-        await reactWithEmoji(sock, chatId, msg, '🪪');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          { text: '*🌙تم استعمال تغيير اللقب🌙*\n*🌙اختر لقب وارسل صورة🌙*' },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'change_nickname',
-          botMsgId: sent?.key?.id || null,
-          nicknameSaved: false,
-          avatarSaved: false
-        });
-        return true;
-      }
-
-      case 'محو انذار': {
-        await reactWithEmoji(sock, chatId, msg, '📛');
-        if (!Array.isArray(profile.warnings) || profile.warnings.length === 0) {
-          addItemToUserBag(profile, itemName, 1);
-          savePersistentData();
-          await safeSend(sock, chatId, { text: '*🌙ليس لديك اي انذارات للمحو🌙*' }, msg);
-        } else {
-          profile.warnings.pop();
-          savePersistentData();
-          await safeSend(sock, chatId, { text: '*🌙تم محو انذار من انذاراتك🌙*' }, msg);
-        }
-        return true;
-      }
-
-      case 'درع الحماية': {
-        await reactWithEmoji(sock, chatId, msg, '🛡');
-        profile.shield = true;
-        savePersistentData();
-        await safeSend(sock, chatId, { text: '*🌙سيتم حمايتك من 1 انذار🌙*' }, msg);
-        return true;
-      }
-
-      case 'مرسوم الانذار': {
-        await reactWithEmoji(sock, chatId, msg, '⚠️');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          { text: '*🌙منشن شخص ليأخذ انذار🌙*' },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'warning_decree',
-          botMsgId: sent?.key?.id || null
-        });
-        return true;
-      }
-
-      case 'رتبة النجم': {
-        await reactWithEmoji(sock, chatId, msg, '🌟');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          {
-            text: '*🌙منشن شخص او اكتب نجم🌙*\n*🌙منشن شخص يحفظله رتبة🌙*\n*🌙نجم لحفظ الرتبة لك انت🌙*'
-          },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'star_rank',
-          botMsgId: sent?.key?.id || null
-        });
-        return true;
-      }
-
-      case 'مقابلة النخبة': {
-        await reactWithEmoji(sock, chatId, msg, '🎙️');
-        const founderJid = `${FOUNDER_ID}@s.whatsapp.net`;
-        await safeSend(
-          sock,
-          chatId,
-          {
-            text: `*🌙يوجد مقابلة فالانتظار🌙*\n*🌙@${FOUNDER_ID}🌙*`,
-            mentions: [founderJid]
-          },
-          msg
-        );
-        return true;
-      }
-
-      case 'رتبة التاج الملكي': {
-        await reactWithEmoji(sock, chatId, msg, '👑');
-        const sent = await safeSend(
-          sock,
-          chatId,
-          {
-            text: '*🌙منشن شخص او اكتب تاج🌙*\n*🌙منشن شخص يتحفظله رتبة🌙*\n*🌙تاج لحفظ الرتبة لك انت🌙*'
-          },
-          msg
-        );
-        pendingShopActions.set(actionKey, {
-          type: 'crown_rank',
-          botMsgId: sent?.key?.id || null
-        });
-        return true;
-      }
-
-      case 'صندوق الجوائز': {
-        await reactWithEmoji(sock, chatId, msg, '🎁');
-        const prize = drawWeightedShopPrize();
-        addItemToUserBag(profile, prize.name, 1);
-        savePersistentData();
-        await safeSend(sock, chatId, { text: `*🌙ربحت: ${prize.name} من المتجر🌙*` }, msg);
-        return true;
-      }
-
-      default: {
-        addItemToUserBag(profile, itemName, 1);
-        savePersistentData();
-        await reactWithEmoji(sock, chatId, msg, '❌');
-        await safeSend(sock, chatId, { text: '*🌙هذا المنتج غير موجود معك🌙*' }, msg);
-        return true;
-      }
-    }
+  if (item.maintenance) {
+    await safeSend(sock, chatId, { text: '*🌙هذا المنتج تحت الصيانة🌙*' }, msg);
+    return true;
   }
 
-  return false;
-}
+  const profile = getUserProfile(senderJid);
+  const isInf = isUserInfiniteMoney(profile);
+  const bal = toBigIntSafe(profile.money);
+  const priceBig = BigInt(item.price);
 
+  if (!isInf && bal < priceBig) {
+    await reactWithEmoji(sock, chatId, msg, '❌');
+    await safeSend(sock, chatId, { text: '*🌙ليس معك مال كافي🌙*' }, msg);
+    return true;
+  }
+
+  if (!isInf) {
+    profile.money = (bal - priceBig).toString();
+  }
+
+  addItemToUserBag(profile, item.name, 1);
+  savePersistentData();
+
+  await reactWithEmoji(sock, chatId, msg, '💸');
+  await safeSend(sock, chatId, { text: `*🌙تم شراء ${item.name}🌙*` }, msg);
+  return true;
+}
+  
 function getMessageText(msg) {
   let m = msg?.message;
   for (let i = 0; i < 5 && m; i++) {
