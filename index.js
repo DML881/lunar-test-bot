@@ -4463,6 +4463,16 @@ if (pairingPhone && !sock.authState?.creds?.registered) {
           quoted: Boolean(msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage),
           interactive: Boolean(msg?.message?.interactiveResponseMessage || msg?.message?.listResponseMessage)
         });
+
+        console.log('[UPSERT_IN]', messages.map((m) => ({
+  id: m?.key?.id,
+  fromMe: Boolean(m?.key?.fromMe),
+  remoteJid: m?.key?.remoteJid,
+  participant: m?.key?.participant,
+  text: m?.message?.conversation || m?.message?.extendedTextMessage?.text || '',
+  hasInteractive: Boolean(m?.message?.interactiveResponseMessage || m?.message?.listResponseMessage),
+})));
+
         await handleIncomingMessage(sock, msg);
       }
     });
