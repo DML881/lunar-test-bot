@@ -44,6 +44,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { resetMessageGuard, isNewMessage } = require("./messageGuard");
 const { handleMenu } = require('./menu');
+const { handleLuckyCard } = require('./luckycardsystem');
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
