@@ -3383,7 +3383,7 @@ if (cmdText === '.اعادة تشغيل') {
 
   const { spawn } = require('child_process');
   const cmd =
-    'sleep 2 && cd ~/lunar-test-bot && git fetch origin && git reset --hard origin/main && npm start';
+    'sleep 2 && cd ~/lunar-test-bot && git fetch origin && pm2 reset Lunar-bot && pm2 start index.js--name Lunar-bot && pm2 logs Lunar-bot';
   const child = spawn('sh', ['-c', cmd], {
     detached: true,
     stdio: 'ignore'
