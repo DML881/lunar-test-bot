@@ -1,9 +1,9 @@
-
 const pendingLuckyCards = new Map();
 const luckyCardListeners = new WeakMap();
 
 const CARD_PRICE = 250;
 const CHOICE_TIMEOUT = 2 * 60 * 1000;
+const CARD_NAME = 'بطاقة الحظ';
 
 // ================= RARITIES =================
 
@@ -128,6 +128,56 @@ async function sendText(sock, chatId, msg, text, mentions = []) {
   }
 }
 
+// ================= BAG HELPERS =================
+
+function ensureBag(profile) {
+  if (!profile.bag || typeof profile.bag !== 'object') {
+    profile.bag = {};
+  }
+
+  return profile.bag;
+}
+
+function getLuckyCardCount(profile) {
+  const bag = ensureBag(profile);
+
+  const bagCount = Math.max(
+    0,
+    Number(bag[CARD_NAME] || 0)
+  );
+
+  const oldCount = Math.max(
+    0,
+    Number(profile.luckyCards || 0)
+  );
+
+  // اعتماد عدد الحقيبة، مع ترحيل العدد القديم إذا لم يوجد بالـ bag
+  const count = bag[CARD_NAME] !== undefined
+    ? bagCount
+    : oldCount;
+
+  bag[CARD_NAME] = count;
+  profile.luckyCards = count;
+
+  return count;
+}
+
+function setLuckyCardCount(profile, count) {
+  const bag = ensureBag(profile);
+
+  const safeCount = Math.max(0, Number(count) || 0);
+
+  profile.luckyCards = safeCount;
+
+  if (safeCount > 0) {
+    bag[CARD_NAME] = safeCount;
+  } else {
+    delete bag[CARD_NAME];
+  }
+}
+
+// ================= REWARDS =================
+
 function addReward(profile, type, amount) {
   if (type === 'money') {
     const current = getMoney(profile);
@@ -236,16 +286,26 @@ async function finishLuckyChoice({
     return true;
   }
 
-  // التأكد أن اللاعب يرد على رسالة الأرقام نفسها
+  // التأكد من الرد على رسالة الأرقام نفسها
   const repliedMessageId = getReplyId(msg);
 
-  if (!repliedMessageId || repliedMessageId !== session.promptMessageId) {
+  if (
+    !repliedMessageId ||
+    repliedMessageId !== session.promptMessageId
+  ) {
     return false;
   }
 
   const profile = getUserProfile(senderJid);
 
-  if (!profile || Number(profile.luckyCards || 0) < 1) {
+  if (!profile) {
+    pendingLuckyCards.delete(userKey);
+    return true;
+  }
+
+  const cardCount = getLuckyCardCount(profile);
+
+  if (cardCount < 1) {
     pendingLuckyCards.delete(userKey);
 
     await sendText(
@@ -258,13 +318,10 @@ async function finishLuckyChoice({
     return true;
   }
 
-  // حذف الجلسة لمنع استخدام البطاقة أكثر من مرة
+  // خصم بطاقة واحدة من الحقيبة
   pendingLuckyCards.delete(userKey);
 
-  profile.luckyCards = Math.max(
-    0,
-    Number(profile.luckyCards || 0) - 1
-  );
+  setLuckyCardCount(profile, cardCount - 1);
 
   const reward = weightedRandom(REWARDS, [1, 1, 1]);
   const rarity = getRarity(profile);
@@ -303,7 +360,6 @@ function installLuckyCardListener(sock, getUserProfile, savePersistentData) {
     return;
   }
 
-  // تحديث دوال النظام في كل استدعاء
   const current = {
     getUserProfile,
     savePersistentData
@@ -381,7 +437,7 @@ async function handleLuckyCard({
     return false;
   }
 
-  // تشغيل مستمع اختيار الأرقام من داخل الملف
+  // تشغيل مستمع اختيار الأرقام
   installLuckyCardListener(
     sock,
     getUserProfile,
@@ -413,10 +469,13 @@ async function handleLuckyCard({
       profile.money = (money - BigInt(CARD_PRICE)).toString();
     }
 
-    profile.luckyCards =
-      Math.max(0, Number(profile.luckyCards || 0)) + 1;
+    // إضافة بطاقة واحدة إلى الحقيبة
+    const currentCards = getLuckyCardCount(profile);
+
+    setLuckyCardCount(profile, currentCards + 1);
 
     await saveData(savePersistentData);
+
     await react(sock, chatId, msg);
 
     await sendText(
@@ -435,7 +494,9 @@ async function handleLuckyCard({
     const profile = getUserProfile(senderJid);
     if (!profile) return true;
 
-    if (Number(profile.luckyCards || 0) < 1) {
+    const cardCount = getLuckyCardCount(profile);
+
+    if (cardCount < 1) {
       await sendText(
         sock,
         chatId,
@@ -448,7 +509,10 @@ async function handleLuckyCard({
 
     const oldSession = pendingLuckyCards.get(userKey);
 
-    if (oldSession && Date.now() - oldSession.createdAt < CHOICE_TIMEOUT) {
+    if (
+      oldSession &&
+      Date.now() - oldSession.createdAt < CHOICE_TIMEOUT
+    ) {
       await sendText(
         sock,
         chatId,
@@ -459,7 +523,6 @@ async function handleLuckyCard({
       return true;
     }
 
-    // حذف أي جلسة قديمة منتهية
     pendingLuckyCards.delete(userKey);
 
     await react(sock, chatId, msg);
@@ -476,7 +539,6 @@ async function handleLuckyCard({
 *🌙🍀𝐿𝑈𝐶𝐾𝑌 𝐶𝐴𝑅𝐷🍀🌙*`
     );
 
-    // لا نفتح الجلسة إذا لم تُرسل رسالة الاختيار بنجاح
     if (!promptMsg?.key?.id) {
       return true;
     }
