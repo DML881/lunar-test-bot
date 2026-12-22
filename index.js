@@ -42,6 +42,7 @@ const P = require('pino');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { handleAutoMenus } = require("./autoMenus");
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
