@@ -3558,6 +3558,7 @@ if (cmdText === '.تجربة') {
   }
 
 
+
 // ================= LUNAR COMMANDS MENU =================
 
 if (cmdText === '.اوامر') {
@@ -3618,12 +3619,34 @@ if (cmdText === '.اوامر') {
 
   await reactWithEmoji(sock, chatId, msg, '📜');
 
-  await safeSend(
-    sock,
-    chatId,
-    { text: commandsText },
-    msg
-  );
+  // الصورة المحفوظة بأمر .صورة بوت لها الأولوية
+  let menuImage = getStrictMoonBuffer();
+
+  // لو مفيش صورة محفوظة محلياً، استخدم صورة GitHub الافتراضية
+  if (!menuImage) {
+    menuImage = await downloadImageBuffer(
+      'https://raw.githubusercontent.com/DML881/lunar-test-bot/main/moon.jpg'
+    );
+  }
+
+  if (menuImage) {
+    await safeSend(
+      sock,
+      chatId,
+      {
+        image: menuImage,
+        caption: commandsText
+      },
+      msg
+    );
+  } else {
+    await safeSend(
+      sock,
+      chatId,
+      { text: commandsText },
+      msg
+    );
+  }
 
   return;
 }
