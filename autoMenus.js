@@ -1,10 +1,10 @@
-
 const MENU_RESPONSES = {
   founder: {
     title: "👑اوامر المؤسس👑",
     description: "عرض أوامر المؤسس",
     reaction: "👑",
     response: `*🌙👑اوامر المؤسس👑🌙*
+
 *🌙تحكم الملفات—قايمة اوامر الملفات🌙*
 *🌙قفل فوز—قفل احتساب الفوز للكل🌙*
 *🌙فتح فوز—فتح احتساب الفوز للكل🌙*
@@ -23,6 +23,7 @@ const MENU_RESPONSES = {
     description: "عرض أوامر الأدمن",
     reaction: "🛡",
     response: `*🌙🛡اوامر الأدمن🛡🌙*
+
 *🌙تست—تأكيد ان البوت شغال🌙*
 *🌙فلوس رقم—اضافة للادمن🌙*
 *🌙خصم رقم—خصم من الادمن🌙*
@@ -62,6 +63,7 @@ const MENU_RESPONSES = {
     description: "عرض أوامر الألعاب",
     reaction: "🎮",
     response: `*🌙🎮اوامر الالعاب🎮🌙*
+
 *🌙تفكيك—تفكيك اسم شخصية🌙*
 *🌙تركيب—تركيب اسم شخصية🌙*
 *🌙اعلام—علم دولة عشوائي🌙*
@@ -76,6 +78,7 @@ const MENU_RESPONSES = {
     description: "عرض أوامر الكل",
     reaction: "🧢",
     response: `*🌙🧢اوامر للكل🧢🌙*
+
 *🌙اوامر—معرفة الاوامر🌙*
 *🌙بروفايل—فتح بروفايلك🌙*
 *🌙منح @شخص—منح شخص🌙*
@@ -100,12 +103,16 @@ function getMessageText(message) {
 
 async function handleAutoMenus(sock, message) {
   try {
-    if (!message?.key) return false;
+    if (!message?.key || !message.message) return false;
 
     const text = getMessageText(message);
     if (!text) return false;
 
-    const lines = text.split(/\r?\n/).map(line => line.trim());
+    const lines = text
+      .split(/\r?\n/)
+      .map(line => line.trim());
+
+    if (lines.length !== 2) return false;
 
     const menu = Object.values(MENU_RESPONSES).find(item =>
       lines[0] === item.title &&
@@ -123,11 +130,14 @@ async function handleAutoMenus(sock, message) {
       }
     });
 
-    await sock.sendMessage(chatId, {
-      text: menu.response
-    });
+    await sock.sendMessage(
+      chatId,
+      { text: menu.response },
+      { quoted: message }
+    );
 
     return true;
+
   } catch (error) {
     console.error("خطأ في نظام القوائم التلقائية:", error);
     return false;
