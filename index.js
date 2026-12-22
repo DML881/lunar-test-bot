@@ -43,6 +43,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { handleAutoMenus } = require("./autoMenus");
+const { resetMessageGuard, isNewMessage } = require("./messageGuard");
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
@@ -3158,6 +3159,7 @@ async function handleIncomingMessage(sock, msg) {
   if (text === '.تشغيل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
     setChatMuted(chatId, false);
+    resetMessageGuard();
     await reactWithEmoji(sock, chatId, msg, '▶️');
     return void await safeSend(sock, chatId, { text: '*🌙تم تشغيل البوت🌙*' }, msg);
   }
@@ -4474,7 +4476,11 @@ if (pairingPhone && !sock.authState?.creds?.registered) {
   hasInteractive: Boolean(m?.message?.interactiveResponseMessage || m?.message?.listResponseMessage),
 })));
 
-        await handleIncomingMessage(sock, msg);
+        if (!isNewMessage(msg)) {
+  continue;
+}
+
+await handleIncomingMessage(sock, msg);
       }
     });
   
