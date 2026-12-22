@@ -1,3 +1,4 @@
+
 const pendingLuckyCards = new Map();
 const luckyCardListeners = new WeakMap();
 
@@ -66,6 +67,16 @@ function weightedRandom(items, weights) {
 
 function getUserKey(chatId, senderJid) {
   return `${chatId}:${senderJid}`;
+}
+
+function getSenderCandidates(msg) {
+  const key = msg?.key || {};
+
+  return [
+    key.participant,
+    key.participantAlt,
+    key.remoteJid
+  ].filter(Boolean);
 }
 
 function getMentions(msg) {
@@ -151,7 +162,6 @@ function getLuckyCardCount(profile) {
     Number(profile.luckyCards || 0)
   );
 
-  // اعتماد عدد الحقيبة، مع ترحيل العدد القديم إذا لم يوجد بالـ bag
   const count = bag[CARD_NAME] !== undefined
     ? bagCount
     : oldCount;
@@ -286,7 +296,6 @@ async function finishLuckyChoice({
     return true;
   }
 
-  // التأكد من الرد على رسالة الأرقام نفسها
   const repliedMessageId = getReplyId(msg);
 
   if (
@@ -318,7 +327,6 @@ async function finishLuckyChoice({
     return true;
   }
 
-  // خصم بطاقة واحدة من الحقيبة
   pendingLuckyCards.delete(userKey);
 
   setLuckyCardCount(profile, cardCount - 1);
@@ -372,8 +380,8 @@ function installLuckyCardListener(sock, getUserProfile, savePersistentData) {
 
   luckyCardListeners.set(sock, current);
 
-  sock.ev.on('messages.upsert', async ({ messages, type }) => {
-    if (!Array.isArray(messages) || type !== 'notify') return;
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    if (!Array.isArray(messages)) return;
 
     const handlers = luckyCardListeners.get(sock);
     if (!handlers) return;
@@ -383,19 +391,44 @@ function installLuckyCardListener(sock, getUserProfile, savePersistentData) {
         if (!incomingMsg?.key || incomingMsg.key.fromMe) continue;
 
         const chatId = incomingMsg.key.remoteJid;
-        const senderJid =
-          incomingMsg.key.participant || incomingMsg.key.remoteJid;
-
-        if (!chatId || !senderJid) continue;
+        if (!chatId) continue;
 
         const command = getIncomingText(incomingMsg);
 
         if (!['1', '2', '3'].includes(command)) continue;
 
-        const userKey = getUserKey(chatId, senderJid);
-        const session = pendingLuckyCards.get(userKey);
+        const repliedMessageId = getReplyId(incomingMsg);
 
-        if (!session) continue;
+        if (!repliedMessageId) continue;
+
+        const candidates = getSenderCandidates(incomingMsg);
+
+        let matchedKey = null;
+        let matchedSession = null;
+
+        for (const [key, session] of pendingLuckyCards.entries()) {
+          if (session.chatId !== chatId) continue;
+
+          if (session.promptMessageId !== repliedMessageId) continue;
+
+          if (!candidates.includes(session.senderJid)) continue;
+
+          matchedKey = key;
+          matchedSession = session;
+          break;
+        }
+
+        if (!matchedSession) {
+          console.log('[LUCKY] No matching session for reply:', {
+            chatId,
+            command,
+            repliedMessageId,
+            candidates
+          });
+          continue;
+        }
+
+        const senderJid = matchedSession.senderJid;
 
         const handled = await finishLuckyChoice({
           sock,
@@ -410,11 +443,14 @@ function installLuckyCardListener(sock, getUserProfile, savePersistentData) {
         if (handled) {
           console.log('[LUCKY] Choice processed:', command);
         }
+
       } catch (error) {
-        console.log('[LUCKY LISTENER ERROR]', error?.message || error);
+        console.log('[LUCKY LISTENER ERROR]', error?.stack || error);
       }
     }
   });
+
+  console.log('[LUCKY] Number listener installed successfully');
 }
 
 // ================= MAIN SYSTEM =================
@@ -437,7 +473,6 @@ async function handleLuckyCard({
     return false;
   }
 
-  // تشغيل مستمع اختيار الأرقام
   installLuckyCardListener(
     sock,
     getUserProfile,
@@ -469,7 +504,6 @@ async function handleLuckyCard({
       profile.money = (money - BigInt(CARD_PRICE)).toString();
     }
 
-    // إضافة بطاقة واحدة إلى الحقيبة
     const currentCards = getLuckyCardCount(profile);
 
     setLuckyCardCount(profile, currentCards + 1);
@@ -545,7 +579,9 @@ async function handleLuckyCard({
 
     pendingLuckyCards.set(userKey, {
       createdAt: Date.now(),
-      promptMessageId: promptMsg.key.id
+      promptMessageId: promptMsg.key.id,
+      senderJid,
+      chatId
     });
 
     return true;
