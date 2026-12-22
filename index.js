@@ -43,6 +43,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const { resetMessageGuard, isNewMessage } = require("./messageGuard");
+const { handleMenu } = require('./menu');
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
