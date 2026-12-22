@@ -2760,6 +2760,19 @@ async function handleLunarShopCommands(sock, chatId, msg, senderJid, text) {
   // .استعمال
   if (text === '.استعمال' || text.startsWith('.استعمال ')) {
     const itemName = text.slice('.استعمال'.length).trim();
+    if (itemName === 'بطاقة الحظ') {
+  const handled = await handleLuckyCard({
+    sock,
+    msg,
+    text,
+    senderJid,
+    getUserProfile,
+    savePersistentData
+  });
+
+  return handled;
+    }
+    
     const item = LUNAR_SHOP_ITEMS.find((i) => i.name === itemName);
 
     if (item?.maintenance) {
