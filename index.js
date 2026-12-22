@@ -3825,8 +3825,20 @@ const quotedText =
   msg?.message?.extendedTextMessage?.contextInfo?.quotedMessage?.imageMessage?.caption ||
   '';
 
+const __irMsg = (typeof m !== 'undefined' ? m : msg)?.message?.interactiveResponseMessage;
+let __nfId = '';
+const __nfRaw = __irMsg?.nativeFlowResponseMessage?.paramsJson;
+if (__nfRaw) {
+  try {
+    const __p = JSON.parse(__nfRaw);
+    __nfId = __p?.id || __p?.rowId || __p?.selectedId || '';
+  } catch (_) {}
+}
+const __extraMenuId =
+  __irMsg?.listResponseMessage?.singleSelectReply?.selectedRowId || __nfId || '';
+
 const matchedMenuKey =
-  resolveLunarMenuKey(selectedListId) ||
+  resolveLunarMenuKey(selectedListId || __extraMenuId) ||
   resolveLunarMenuKey(cmdText) ||
   resolveLunarMenuKey(quotedText);
 
