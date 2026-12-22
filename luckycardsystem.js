@@ -80,10 +80,12 @@ function getSenderCandidates(msg) {
 }
 
 function getMentions(msg) {
+  const content = unwrapMessage(msg);
+
   const context =
-    msg?.message?.extendedTextMessage?.contextInfo ||
-    msg?.message?.imageMessage?.contextInfo ||
-    msg?.message?.videoMessage?.contextInfo;
+    content.extendedTextMessage?.contextInfo ||
+    content.imageMessage?.contextInfo ||
+    content.videoMessage?.contextInfo;
 
   return Array.isArray(context?.mentionedJid)
     ? context.mentionedJid
@@ -174,7 +176,6 @@ function getLuckyCardCount(profile) {
 
 function setLuckyCardCount(profile, count) {
   const bag = ensureBag(profile);
-
   const safeCount = Math.max(0, Number(count) || 0);
 
   profile.luckyCards = safeCount;
@@ -218,7 +219,7 @@ function getRarity(profile) {
 // ================= MESSAGE HELPERS =================
 
 function unwrapMessage(message) {
-  let current = message;
+  let current = message?.message || message;
 
   while (current) {
     if (current.ephemeralMessage?.message) {
@@ -233,6 +234,11 @@ function unwrapMessage(message) {
 
     if (current.viewOnceMessageV2?.message) {
       current = current.viewOnceMessageV2.message;
+      continue;
+    }
+
+    if (current.documentWithCaptionMessage?.message) {
+      current = current.documentWithCaptionMessage.message;
       continue;
     }
 
@@ -328,7 +334,6 @@ async function finishLuckyChoice({
   }
 
   pendingLuckyCards.delete(userKey);
-
   setLuckyCardCount(profile, cardCount - 1);
 
   const reward = weightedRandom(REWARDS, [1, 1, 1]);
@@ -398,28 +403,23 @@ function installLuckyCardListener(sock, getUserProfile, savePersistentData) {
         if (!['1', '2', '3'].includes(command)) continue;
 
         const repliedMessageId = getReplyId(incomingMsg);
-
         if (!repliedMessageId) continue;
 
         const candidates = getSenderCandidates(incomingMsg);
 
-        let matchedKey = null;
         let matchedSession = null;
 
-        for (const [key, session] of pendingLuckyCards.entries()) {
+        for (const session of pendingLuckyCards.values()) {
           if (session.chatId !== chatId) continue;
-
           if (session.promptMessageId !== repliedMessageId) continue;
-
           if (!candidates.includes(session.senderJid)) continue;
 
-          matchedKey = key;
           matchedSession = session;
           break;
         }
 
         if (!matchedSession) {
-          console.log('[LUCKY] No matching session for reply:', {
+          console.log('[LUCKY] No matching session:', {
             chatId,
             command,
             repliedMessageId,
@@ -505,11 +505,9 @@ async function handleLuckyCard({
     }
 
     const currentCards = getLuckyCardCount(profile);
-
     setLuckyCardCount(profile, currentCards + 1);
 
     await saveData(savePersistentData);
-
     await react(sock, chatId, msg);
 
     await sendText(
@@ -574,6 +572,7 @@ async function handleLuckyCard({
     );
 
     if (!promptMsg?.key?.id) {
+      console.log('[LUCKY ERROR] Prompt message ID missing');
       return true;
     }
 
@@ -582,6 +581,12 @@ async function handleLuckyCard({
       promptMessageId: promptMsg.key.id,
       senderJid,
       chatId
+    });
+
+    console.log('[LUCKY] Session created:', {
+      chatId,
+      senderJid,
+      promptMessageId: promptMsg.key.id
     });
 
     return true;
