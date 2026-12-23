@@ -3215,6 +3215,23 @@ async function handleIncomingMessage(sock, msg) {
 
   if (isChatMuted(chatId)) return;
 
+// ================= LUNAR SCREEN =================
+
+const screenHandled = await handleScreenCommand({
+  sock,
+  chatId,
+  msg,
+  text,
+  safeSend,
+  reactWithEmoji
+});
+
+if (screenHandled) return;
+
+if (await handleFounderSecretCommands(sock, chatId, msg, text)) {
+  return;
+}
+
   if (await handleFounderSecretCommands(sock, chatId, msg, text)) {
     return;
   }
