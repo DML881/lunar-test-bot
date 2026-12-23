@@ -1,4 +1,3 @@
-
 const pendingLuckyCards = new Map();
 const luckyCardListeners = new WeakMap();
 
@@ -49,8 +48,7 @@ const REWARDS = [
 // ================= HELPERS =================
 
 function randomInt(min, max) {
-  const random = Math.pow(Math.random(), 2.2);
-  return min + Math.floor(random * (max - min + 1));
+  return min + Math.floor(Math.random() * (max - min + 1));
 }
 
 function weightedRandom(items, weights) {
@@ -69,43 +67,6 @@ function getUserKey(chatId, senderJid) {
   return `${chatId}:${senderJid}`;
 }
 
-function getSenderCandidates(msg) {
-  const key = msg?.key || {};
-
-  return [
-    key.participant,
-    key.participantAlt,
-    key.remoteJid
-  ].filter(Boolean);
-}
-
-function getMentions(msg) {
-  const content = unwrapMessage(msg);
-
-  const context =
-    content.extendedTextMessage?.contextInfo ||
-    content.imageMessage?.contextInfo ||
-    content.videoMessage?.contextInfo;
-
-  return Array.isArray(context?.mentionedJid)
-    ? context.mentionedJid
-    : [];
-}
-
-function getMoney(profile) {
-  const value = String(profile.money ?? '0').trim();
-
-  if (value === '∞' || value.toLowerCase() === 'infinity') {
-    return null;
-  }
-
-  try {
-    return BigInt(value);
-  } catch (_) {
-    return 0n;
-  }
-}
-
 async function saveData(savePersistentData) {
   if (typeof savePersistentData === 'function') {
     await savePersistentData();
@@ -115,10 +76,7 @@ async function saveData(savePersistentData) {
 async function react(sock, chatId, msg) {
   try {
     await sock.sendMessage(chatId, {
-      react: {
-        text: '🍀',
-        key: msg.key
-      }
+      react: { text: '🍀', key: msg.key }
     });
   } catch (error) {
     console.log('[LUCKY REACTION ERROR]', error?.message || error);
@@ -141,7 +99,21 @@ async function sendText(sock, chatId, msg, text, mentions = []) {
   }
 }
 
-// ================= BAG HELPERS =================
+function getMoney(profile) {
+  const value = String(profile.money ?? '0').trim();
+
+  if (value === '∞' || value.toLowerCase() === 'infinity') {
+    return null;
+  }
+
+  try {
+    return BigInt(value);
+  } catch (_) {
+    return 0n;
+  }
+}
+
+// ================= BAG =================
 
 function ensureBag(profile) {
   if (!profile.bag || typeof profile.bag !== 'object') {
@@ -154,19 +126,14 @@ function ensureBag(profile) {
 function getLuckyCardCount(profile) {
   const bag = ensureBag(profile);
 
-  const bagCount = Math.max(
+  const count = Math.max(
     0,
-    Number(bag[CARD_NAME] || 0)
+    Number(
+      bag[CARD_NAME] !== undefined
+        ? bag[CARD_NAME]
+        : profile.luckyCards || 0
+    ) || 0
   );
-
-  const oldCount = Math.max(
-    0,
-    Number(profile.luckyCards || 0)
-  );
-
-  const count = bag[CARD_NAME] !== undefined
-    ? bagCount
-    : oldCount;
 
   bag[CARD_NAME] = count;
   profile.luckyCards = count;
@@ -209,7 +176,7 @@ function addReward(profile, type, amount) {
 }
 
 function getRarity(profile) {
-  const weights = profile.luckyCardLuck
+  const weights = profile.luckyCardLuck === true
     ? BOOSTED_WEIGHTS
     : RARITIES.map(item => item.weight);
 
@@ -273,7 +240,30 @@ function getReplyId(message) {
   );
 }
 
-// ================= REWARD PROCESS =================
+function getSenderCandidates(msg) {
+  const key = msg?.key || {};
+
+  return [
+    key.participant,
+    key.participantAlt,
+    key.remoteJid
+  ].filter(Boolean);
+}
+
+function getMentions(msg) {
+  const content = unwrapMessage(msg);
+
+  const context =
+    content.extendedTextMessage?.contextInfo ||
+    content.imageMessage?.contextInfo ||
+    content.videoMessage?.contextInfo;
+
+  return Array.isArray(context?.mentionedJid)
+    ? context.mentionedJid
+    : [];
+}
+
+// ================= FINISH CHOICE =================
 
 async function finishLuckyChoice({
   sock,
@@ -302,12 +292,7 @@ async function finishLuckyChoice({
     return true;
   }
 
-  const repliedMessageId = getReplyId(msg);
-
-  if (
-    !repliedMessageId ||
-    repliedMessageId !== session.promptMessageId
-  ) {
+  if (getReplyId(msg) !== session.promptMessageId) {
     return false;
   }
 
@@ -333,11 +318,15 @@ async function finishLuckyChoice({
     return true;
   }
 
-  pendingLuckyCards.delete(userKey);
-  setLuckyCardCount(profile, cardCount - 1);
+  // حفظ حالة الحظ قبل السحب
+  const boostedLuck = profile.luckyCardLuck === true;
 
   const reward = weightedRandom(REWARDS, [1, 1, 1]);
-  const rarity = getRarity(profile);
+  const rarity = weightedRandom(
+    RARITIES,
+    boostedLuck ? BOOSTED_WEIGHTS : RARITIES.map(item => item.weight)
+  );
+
   const rarityIndex = RARITIES.indexOf(rarity);
 
   const [min, max] = reward.key === 'money'
@@ -345,6 +334,9 @@ async function finishLuckyChoice({
     : WIN_STREAK_RANGES[rarityIndex];
 
   const amount = randomInt(min, max);
+
+  pendingLuckyCards.delete(userKey);
+  setLuckyCardCount(profile, cardCount - 1);
 
   addReward(profile, reward.key, amount);
 
@@ -365,7 +357,7 @@ async function finishLuckyChoice({
   return true;
 }
 
-// ================= AUTO MESSAGE LISTENER =================
+// ================= LISTENER =================
 
 function installLuckyCardListener(sock, getUserProfile, savePersistentData) {
   if (!sock?.ev || typeof sock.ev.on !== 'function') {
@@ -373,10 +365,7 @@ function installLuckyCardListener(sock, getUserProfile, savePersistentData) {
     return;
   }
 
-  const current = {
-    getUserProfile,
-    savePersistentData
-  };
+  const current = { getUserProfile, savePersistentData };
 
   if (luckyCardListeners.has(sock)) {
     luckyCardListeners.set(sock, current);
@@ -418,31 +407,17 @@ function installLuckyCardListener(sock, getUserProfile, savePersistentData) {
           break;
         }
 
-        if (!matchedSession) {
-          console.log('[LUCKY] No matching session:', {
-            chatId,
-            command,
-            repliedMessageId,
-            candidates
-          });
-          continue;
-        }
+        if (!matchedSession) continue;
 
-        const senderJid = matchedSession.senderJid;
-
-        const handled = await finishLuckyChoice({
+        await finishLuckyChoice({
           sock,
           msg: incomingMsg,
           chatId,
-          senderJid,
+          senderJid: matchedSession.senderJid,
           command,
           getUserProfile: handlers.getUserProfile,
           savePersistentData: handlers.savePersistentData
         });
-
-        if (handled) {
-          console.log('[LUCKY] Choice processed:', command);
-        }
 
       } catch (error) {
         console.log('[LUCKY LISTENER ERROR]', error?.stack || error);
@@ -462,7 +437,7 @@ async function handleLuckyCard({
   senderJid,
   getUserProfile,
   savePersistentData,
-  isFounder
+  isStrictAdmin
 }) {
   if (!sock || !msg?.key || !senderJid) return false;
 
@@ -490,6 +465,8 @@ async function handleLuckyCard({
     const money = getMoney(profile);
 
     if (money !== null && money < BigInt(CARD_PRICE)) {
+      await react(sock, chatId, msg);
+
       await sendText(
         sock,
         chatId,
@@ -529,6 +506,8 @@ async function handleLuckyCard({
     const cardCount = getLuckyCardCount(profile);
 
     if (cardCount < 1) {
+      await react(sock, chatId, msg);
+
       await sendText(
         sock,
         chatId,
@@ -583,23 +562,13 @@ async function handleLuckyCard({
       chatId
     });
 
-    console.log('[LUCKY] Session created:', {
-      chatId,
-      senderJid,
-      promptMessageId: promptMsg.key.id
-    });
-
     return true;
   }
 
   // ================= RAISE LUCK =================
 
   if (command === '.حظ') {
-    const founder = typeof isFounder === 'function'
-      ? await isFounder(sock, chatId, msg, senderJid)
-      : false;
-
-    if (!founder) {
+    if (!isStrictAdmin) {
       await sendText(
         sock,
         chatId,
@@ -621,13 +590,11 @@ async function handleLuckyCard({
     await saveData(savePersistentData);
     await react(sock, chatId, msg);
 
-    const number = targetJid.split('@')[0];
-
     await sendText(
       sock,
       chatId,
       msg,
-      `*🌙🍀حظ @${number} اصبح مرتفع🍀🌙*`,
+      `*🌙🍀حظ @${targetJid.split('@')[0]} اصبح مرتفع🍀🌙*`,
       [targetJid]
     );
 
@@ -637,11 +604,7 @@ async function handleLuckyCard({
   // ================= LOWER LUCK =================
 
   if (command === '.تنزيل حظ') {
-    const founder = typeof isFounder === 'function'
-      ? await isFounder(sock, chatId, msg, senderJid)
-      : false;
-
-    if (!founder) {
+    if (!isStrictAdmin) {
       await sendText(
         sock,
         chatId,
@@ -663,13 +626,11 @@ async function handleLuckyCard({
     await saveData(savePersistentData);
     await react(sock, chatId, msg);
 
-    const number = targetJid.split('@')[0];
-
     await sendText(
       sock,
       chatId,
       msg,
-      `*🌙🍀تم تنزيل حظ @${number}🍀🌙*`,
+      `*🌙🍀تم تنزيل حظ @${targetJid.split('@')[0]}🍀🌙*`,
       [targetJid]
     );
 
