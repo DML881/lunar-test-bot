@@ -45,6 +45,10 @@ const { execFile } = require('child_process');
 const { resetMessageGuard, isNewMessage } = require("./messageGuard");
 const { handleMenu } = require('./menu');
 const { handleLuckyCard } = require('./luckycardsystem');
+const {
+  startScreenServer,
+  handleScreenCommand
+} = require('./screenSystem');
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
