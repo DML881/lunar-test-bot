@@ -4261,6 +4261,7 @@ if (cmdText === '.اوامر') {
 }
 
 async function startBot() {
+  startScreenServer();
   if (isStarting) return;
   isStarting = true;
   try {
