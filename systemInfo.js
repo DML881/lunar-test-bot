@@ -200,16 +200,18 @@ async function handleSystemInfo({
     return true;
   }
 
-  if (text === '.مساحة') {
-    await reactWithEmoji(sock, chatId, msg, '💾');
+  
+if (text.trim() === '.مساحة') {
+  await reactWithEmoji(sock, chatId, msg, '💾');
 
+  try {
     const report = getStorageReport();
 
-    const fileLines = report.projectFiles.map(
+    const fileLines = (report.projectFiles || []).map(
       f => `🌙${f.name}: ${formatBytes(f.size)}🌙`
     );
 
-    const libraryLines = report.libraries.map(
+    const libraryLines = (report.libraries || []).map(
       f => `🌙${f.name}: ${formatBytes(f.size)}🌙`
     );
 
@@ -217,21 +219,33 @@ async function handleSystemInfo({
       '*🌙𝐿𝑢𝑛𝑎𝑟 𝐵𝑜𝑡 𝑆𝑡𝑜𝑟𝑎𝑔𝑒🌙*',
       '*🌙🗃مساحة الملفات🗃🌙*',
       ...(fileLines.length ? fileLines : ['🌙لا توجد ملفات🌙']),
-      `*🌙المجموع: ${formatBytes(report.projectTotal)}🌙*`,
-      '*🌙📋المكاتب📋🌙*',
+      `*🌙المجموع: ${formatBytes(report.projectTotal || 0)}🌙*`,
+      '*🌙📋المكتبات📋🌙*',
       ...(libraryLines.length ? libraryLines : ['🌙لا توجد مكتبات🌙']),
-      `*🌙المجموع: ${formatBytes(report.librariesTotal)}🌙*`,
+      `*🌙المجموع: ${formatBytes(report.librariesTotal || 0)}🌙*`,
       '*🌙🤖مساحة البوت🤖🌙*',
-      `*🌙المجموع: ${formatBytes(report.total)}🌙*`,
+      `*🌙المجموع: ${formatBytes(report.total || 0)}🌙*`,
       '*🌙𝐿𝑢𝑛𝑎𝑟 𝐵𝑜𝑡 𝑆𝑡𝑜𝑟𝑎𝑔𝑒🌙*'
     ];
 
+    const message = output.join('\n');
+
     await safeSend(sock, chatId, {
-      text: output.join('\n')
+      text: message
+    }, msg);
+
+    return true;
+
+  } catch (error) {
+    console.error('[SPACE COMMAND ERROR]', error);
+
+    await safeSend(sock, chatId, {
+      text: '*🌙حدث خطأ أثناء حساب مساحة البوت🌙*'
     }, msg);
 
     return true;
   }
+}
 
   if (text === '.بنج') {
     await reactWithEmoji(sock, chatId, msg, '🛜');
