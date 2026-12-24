@@ -1,4 +1,3 @@
-
 const fs = require('fs');
 const path = require('path');
 const https = require('https');
@@ -244,7 +243,7 @@ async function handleSystemInfo({
     await safeSend(sock, chatId, {
       text: [
         '*🌙𝐿𝑢𝑛𝑎𝑟 𝑃𝑖𝑛𝑔🌙*',
-        `*🌙زمن استجابة الإنترنت: ${internet === null ? 'غير متاح' : internet + 'ms'}🌙*`,
+        `*🌙سرعة النت: ${internet === null ? 'غير متاح' : internet + 'ms'}🌙*`,
         `*🌙سرعة البوت: ${botTime}ms🌙*`,
         `*🌙البنج: ${botTime}ms🌙*`,
         '*🌙𝐿𝑢𝑛𝑎𝑟 𝑃𝑖𝑛𝑔🌙*'
