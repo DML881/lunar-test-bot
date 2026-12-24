@@ -200,31 +200,24 @@ async function handleSystemInfo({
     return true;
   }
 
-  
-
 if (text.trim() === '.مساحة') {
   await reactWithEmoji(sock, chatId, msg, '💾');
 
   try {
     const report = getStorageReport();
 
-    const fileLines = (report.projectFiles || []).map(
-      f => `🌙${f.name}: ${formatBytes(f.size)}🌙`
-    );
-
-    const libraryLines = (report.libraries || []).map(
-      f => `🌙${f.name}: ${formatBytes(f.size)}🌙`
-    );
+    const projectCount = Array.isArray(report.projectFiles) ? report.projectFiles.length : 0;
+    const librariesCount = Array.isArray(report.libraries) ? report.libraries.length : 0;
 
     const sections = [
       [
         '*🌙𝐿𝑢𝑛𝑎𝑟 𝐵𝑜𝑡 𝑆𝑡𝑜𝑟𝑎𝑔𝑒🌙*',
         '*🌙🗃مساحة الملفات🗃🌙*',
-        '*🌙لا يمكننا ارسال الملفات🌙*',
-        `*🌙مجموع الملفات: ${formatBytes(report.projectTotal)}🌙*`
+        `*🌙عدد الملفات: ${projectCount}🌙*`,
+        `*🌙مجموع الملفات: ${formatBytes(report.projectTotal)}🌙*`,
         '*🌙📋المكتبات📋🌙*',
-        ...libraryLines,
-        `*🌙مجموع المكتبات: ${formatBytes(report.librariesTotal)}🌙*`
+        `*🌙عدد المكتبات: ${librariesCount}🌙*`,
+        `*🌙مجموع المكتبات: ${formatBytes(report.librariesTotal)}🌙*`,
         '*🌙🤖مساحة البوت🤖🌙*',
         `*🌙المجموع الكلي: ${formatBytes(report.total)}🌙*`,
         '*🌙𝐿𝑢𝑛𝑎𝑟 𝐵𝑜𝑡 𝑆𝑡𝑜𝑟𝑎𝑔𝑒🌙*'
