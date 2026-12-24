@@ -9,8 +9,13 @@ try {
   BaileysButtons = null;
 }
 
-const AKI_BASE = 'https://srv13.akinator.com:9332/ws';
-const AKI_TIMEOUT = 10000;
+const AKI_SERVERS = [
+  'https://srv13.akinator.com:9332/ws',
+  'https://srv11.akinator.com:9332/ws',
+  'https://srv6.akinator.com:9332/ws',
+  'https://api.akinator.com/ws'
+];
+const AKI_TIMEOUT = 20000;
 const SESSION_TTL_MS = 15 * 60 * 1000;
 
 global.lunarAki = global.lunarAki || {};
@@ -82,6 +87,22 @@ function extractCommandText(msg, explicitText = '') {
     m.videoMessage?.caption ||
     ''
   ).trim();
+}
+
+async function postAki(endpoint, params) {
+  let lastErr = null;
+  for (const base of AKI_SERVERS) {
+    try {
+      const { data } = await axios.post(`${base}/${endpoint}`, null, {
+        timeout: AKI_TIMEOUT,
+        params
+      });
+      if (data?.parameters) return { data, base };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error('ALL_AKI_SERVERS_FAILED');
 }
 
 async function sendText(sock, chatId, text, quoted, safeSend) {
@@ -204,14 +225,11 @@ async function handleMarid(sock, msg, options = {}) {
         return true;
       }
 
-      const { data } = await axios.post(`${AKI_BASE}/answer`, null, {
-        timeout: AKI_TIMEOUT,
-        params: {
-          session: session.session,
-          signature: session.sig,
-          step: session.step,
-          answer: arg
-        }
+      const { data } = await postAki('answer', {
+        session: session.session,
+        signature: session.sig,
+        step: session.step,
+        answer: arg
       });
 
       const params = data?.parameters;
@@ -222,14 +240,11 @@ async function handleMarid(sock, msg, options = {}) {
       session.updatedAt = Date.now();
 
       if (session.prog >= 85 || session.step >= 100) {
-        const { data: guessData } = await axios.post(`${AKI_BASE}/list`, null, {
-          timeout: AKI_TIMEOUT,
-          params: {
-            session: session.session,
-            signature: session.sig,
-            step: session.step,
-            size: 1
-          }
+        const { data: guessData } = await postAki('list', {
+          session: session.session,
+          signature: session.sig,
+          step: session.step,
+          size: 1
         });
 
         const char = guessData?.parameters?.elements?.[0]?.element;
@@ -265,10 +280,7 @@ async function handleMarid(sock, msg, options = {}) {
       return true;
     }
 
-    const { data } = await axios.post(`${AKI_BASE}/new_session`, null, {
-      timeout: AKI_TIMEOUT,
-      params: { partner: 1 }
-    });
+    const { data } = await postAki('new_session', { partner: 1 });
 
     const p = data?.parameters;
     if (!p?.identification?.session || !p?.identification?.signature) {
