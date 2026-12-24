@@ -3328,7 +3328,7 @@ const body = String(rawText || '').trim();
   if (senderJid) recordDailyStreakMessage(senderJid);
   
 // أمر سري: .تست ينيس / .تست ينيس 2 (خارج المنيو)
-const yneesMatch = body.trim().match(/^\.تست\s+ينيس(?:\s+(\d+))?$/);
+const yneesMatch = body.trim().match(/^\.تست\s+لونار(?:\s+(\d+))?$/);
 if (yneesMatch) {
   await reactWithEmoji(sock, chatId, msg, '🧣');
   const variant = (yneesMatch[1] || '').trim();
@@ -3455,7 +3455,8 @@ if (cmdText === '.تحكم الملفات') {
         '*🌙اضافة ملف—اضافة ملف جديد🌙*',
         '*🌙تعديل ملف—تعديل محتوى ملف🌙*',
         '*🌙ازالة ملف—حذف ملف من الملفات🌙*',
-        '*🌙اعادة تشغيل—اعادة تشغيل البوت🌙*'
+        '*🌙اعادة تشغيل—اعادة تشغيل البوت🌙*',
+        '*🌙تحديث التشغيل—تحديث ملفات🌙*'
       ].join('\n')
     },
     msg
@@ -3470,7 +3471,27 @@ if (cmdText === '.اعادة تشغيل') {
 
   const { spawn } = require('child_process');
   const cmd =
-    'sleep 2 && cd ~/lunar-test-bot && git fetch origin && pm2 reset Lunar-bot && pm2 start index.js--name Lunar-bot && pm2 logs Lunar-bot';
+    'sleep 2 && cd ~/lunar-test-bot && npm start';
+  const child = spawn('sh', ['-c', cmd], {
+    detached: true,
+    stdio: 'ignore'
+  });
+  child.unref();
+
+  setTimeout(() => {
+    process.exit(0);
+  }, 500);
+  return;
+}
+
+if (cmdText === '.تحديث التشغيل') {
+  if (!isStrictAdmin && !isFromMe) return;
+  await reactWithEmoji(sock, chatId, msg, '🗃');
+  await safeSend(sock, chatId, { text: '*🌙جاري تحديث واعادة تشغيل البوت...🌙*' }, msg);
+
+  const { spawn } = require('child_process');
+  const cmd =
+    'sleep 2 && cd ~/lunar-test-bot && git pull && npm start';
   const child = spawn('sh', ['-c', cmd], {
     detached: true,
     stdio: 'ignore'
