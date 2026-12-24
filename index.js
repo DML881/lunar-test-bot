@@ -49,6 +49,7 @@ const {
   startScreenServer,
   handleScreenCommand
 } = require('./screenSystem');
+const { handlePairedFiles } = require('./pairingFiles');
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
@@ -2531,6 +2532,20 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
 
   return false;
 }
+
+// ================= PAIRED FILES SYSTEM =================
+
+const pairedFilesHandled = await handlePairedFiles({
+  sock,
+  chatId,
+  msg,
+  text,
+  isStrictAdmin,
+  safeSend,
+  reactWithEmoji
+});
+
+ if (pairedFilesHandled) return;
 
 // =====================================================
 // =         معالج أوامر المتجر والحقيبة (LUNAR SHOP)     =
