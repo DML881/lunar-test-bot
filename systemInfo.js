@@ -201,6 +201,7 @@ async function handleSystemInfo({
   }
 
   
+
 if (text.trim() === '.مساحة') {
   await reactWithEmoji(sock, chatId, msg, '💾');
 
@@ -215,24 +216,63 @@ if (text.trim() === '.مساحة') {
       f => `🌙${f.name}: ${formatBytes(f.size)}🌙`
     );
 
-    const output = [
-      '*🌙𝐿𝑢𝑛𝑎𝑟 𝐵𝑜𝑡 𝑆𝑡𝑜𝑟𝑎𝑔𝑒🌙*',
-      '*🌙🗃مساحة الملفات🗃🌙*',
-      ...(fileLines.length ? fileLines : ['🌙لا توجد ملفات🌙']),
-      `*🌙المجموع: ${formatBytes(report.projectTotal || 0)}🌙*`,
-      '*🌙📋المكتبات📋🌙*',
-      ...(libraryLines.length ? libraryLines : ['🌙لا توجد مكتبات🌙']),
-      `*🌙المجموع: ${formatBytes(report.librariesTotal || 0)}🌙*`,
-      '*🌙🤖مساحة البوت🤖🌙*',
-      `*🌙المجموع: ${formatBytes(report.total || 0)}🌙*`,
-      '*🌙𝐿𝑢𝑛𝑎𝑟 𝐵𝑜𝑡 𝑆𝑡𝑜𝑟𝑎𝑔𝑒🌙*'
+    const sections = [
+      [
+        '*🌙𝐿𝑢𝑛𝑎𝑟 𝐵𝑜𝑡 𝑆𝑡𝑜𝑟𝑎𝑔𝑒🌙*',
+        '*🌙🗃مساحة الملفات🗃🌙*',
+        ...fileLines,
+        `*🌙مجموع الملفات: ${formatBytes(report.projectTotal)}🌙*`
+      ],
+      [
+        '*🌙📋المكتبات📋🌙*',
+        ...libraryLines,
+        `*🌙مجموع المكتبات: ${formatBytes(report.librariesTotal)}🌙*`
+      ],
+      [
+        '*🌙🤖مساحة البوت🤖🌙*',
+        `*🌙المجموع الكلي: ${formatBytes(report.total)}🌙*`,
+        '*🌙𝐿𝑢𝑛𝑎𝑟 𝐵𝑜𝑡 𝑆𝑡𝑜𝑟𝑎𝑔𝑒🌙*'
+      ]
     ];
 
-    const message = output.join('\n');
+    const MAX_LENGTH = 3000;
+    const messages = [];
 
-    await safeSend(sock, chatId, {
-      text: message
-    }, msg);
+    for (const section of sections) {
+      let current = '';
+
+      for (const line of section) {
+        if ((current + '\n' + line).length > MAX_LENGTH && current) {
+          messages.push(current);
+          current = line;
+        } else {
+          current = current ? current + '\n' + line : line;
+        }
+      }
+
+      if (current) messages.push(current);
+    }
+
+    let failed = 0;
+
+    for (const message of messages) {
+      try {
+        await safeSend(sock, chatId, {
+          text: message
+        }, msg);
+
+        await new Promise(resolve => setTimeout(resolve, 700));
+      } catch (error) {
+        failed++;
+        console.error('[SPACE SEND ERROR]', error);
+      }
+    }
+
+    if (failed > 0) {
+      await safeSend(sock, chatId, {
+        text: `🌙تعذر إرسال ${failed} جزء من تقرير المساحة🌙`
+      }, msg);
+    }
 
     return true;
 
