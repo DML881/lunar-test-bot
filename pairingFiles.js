@@ -1,23 +1,43 @@
 
-const { handleSystemInfo } = require('./systemInfo');
+const messageGuard = require('./messageGuard');
+const luckyCardSystem = require('./luckycardsystem');
+const menuSystem = require('./menu');
+const systemInfo = require('./systemInfo');
 
-// ================= PAIRING FILES =================
-
-async function handlePairedCommands(deps) {
+async function handlePairedFiles(options) {
   const {
-    text
-  } = deps;
+    sock,
+    chatId,
+    msg,
+    text,
+    isStrictAdmin,
+    safeSend,
+    reactWithEmoji
+  } = options;
 
-  // SYSTEM INFO
-  const systemHandled = await handleSystemInfo(deps);
+  // نظام معلومات البوت
+  if (typeof systemInfo.handleSystemInfo === 'function') {
+    const handled = await systemInfo.handleSystemInfo({
+      sock,
+      chatId,
+      msg,
+      text,
+      isStrictAdmin,
+      safeSend,
+      reactWithEmoji
+    });
 
-  if (systemHandled) return true;
+    if (handled) return true;
+  }
 
   return false;
 }
 
-// ================= EXPORTS =================
-
 module.exports = {
-  handlePairedCommands
+  handlePairedFiles,
+
+  messageGuard,
+  luckyCardSystem,
+  menuSystem,
+  systemInfo
 };
