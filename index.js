@@ -50,6 +50,7 @@ const {
   handleScreenCommand
 } = require('./screenSystem');
 const { handlePairedFiles } = require('./pairingFiles');
+const { handleMarid } = require('./marid');
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
@@ -3201,6 +3202,15 @@ async function handleIncomingMessage(sock, msg) {
     } catch (_) {}
     return;
   }
+
+// ================= MARID GAME SYSTEM =================
+
+const maridHandled = await handleMarid(sock, msg, {
+  text,
+  safeSend
+});
+
+if (maridHandled) return;
 
 // ================= PAIRED FILES SYSTEM =================
 
