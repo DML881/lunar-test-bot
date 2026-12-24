@@ -2533,20 +2533,6 @@ async function handleActiveSecretSessionReply(sock, chatId, msg, text) {
   return false;
 }
 
-// ================= PAIRED FILES SYSTEM =================
-
-const pairedFilesHandled = await handlePairedFiles({
-  sock,
-  chatId,
-  msg,
-  text,
-  isStrictAdmin,
-  safeSend,
-  reactWithEmoji
-});
-
- if (pairedFilesHandled) return;
-
 // =====================================================
 // =         معالج أوامر المتجر والحقيبة (LUNAR SHOP)     =
 // =====================================================
@@ -3212,6 +3198,20 @@ async function handleIncomingMessage(sock, msg) {
     } catch (_) {}
     return;
   }
+
+// ================= PAIRED FILES SYSTEM =================
+
+const pairedFilesHandled = await handlePairedFiles({
+  sock,
+  chatId,
+  msg,
+  text,
+  isStrictAdmin,
+  safeSend,
+  reactWithEmoji
+});
+
+if (pairedFilesHandled) return;
 
   if (text === '.تشغيل') {
     if (!isStrictAdmin) return void await safeSend(sock, chatId, { text: ADMIN_ONLY_MESSAGE }, msg);
