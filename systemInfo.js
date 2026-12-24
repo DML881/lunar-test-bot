@@ -222,13 +222,9 @@ if (text.trim() === '.مساحة') {
         '*🌙🗃مساحة الملفات🗃🌙*',
         '*🌙لا يمكننا ارسال الملفات🌙*',
         `*🌙مجموع الملفات: ${formatBytes(report.projectTotal)}🌙*`
-      ],
-      [
         '*🌙📋المكتبات📋🌙*',
         ...libraryLines,
         `*🌙مجموع المكتبات: ${formatBytes(report.librariesTotal)}🌙*`
-      ],
-      [
         '*🌙🤖مساحة البوت🤖🌙*',
         `*🌙المجموع الكلي: ${formatBytes(report.total)}🌙*`,
         '*🌙𝐿𝑢𝑛𝑎𝑟 𝐵𝑜𝑡 𝑆𝑡𝑜𝑟𝑎𝑔𝑒🌙*'
