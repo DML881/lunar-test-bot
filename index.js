@@ -50,7 +50,7 @@ const {
   handleScreenCommand
 } = require('./screenSystem');
 const { handlePairedFiles } = require('./pairingFiles');
-const { handleMarid } = require('./marid');
+const { handleMarid, handleAkinatorInteraction } = require('./marid');
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
