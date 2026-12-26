@@ -3028,7 +3028,7 @@ const FOUNDER_AND_SECRET_PREFIXES = [
   '.اضافة ستريك', '.خصم ستريك',
   '.تفعيل مانع روابط', '.ايقاف مانع الروابط',
   '.المحذوفات', '.تحويل',
-    '.ملف', '.اضافة ملف',
+  '.ملف', '.اضافة ملف',
   '.ازالة ملف', '.تعديل ملف'
 ];
 
@@ -3415,7 +3415,6 @@ async function handleIncomingMessage(sock, msg) {
     });
     if (handledMarid) return;
   }
-  // ==================================
 
   if (!text.startsWith(".") && await checkAndHandleGameWinner(sock, chatId, msg, senderJid, text, isFromMe)) {
     return;
