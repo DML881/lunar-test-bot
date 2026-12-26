@@ -4016,7 +4016,7 @@ async function startBot() {
       version,
       logger: P({ level: 'silent' }),
       auth: state,
-      browser: Browsers.ubuntu('Chrome'),
+      browser: Browsers.macOS('Desktop'),
       keepAliveIntervalMs: 25000,
       connectTimeoutMs: 60000
     });
