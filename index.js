@@ -167,10 +167,10 @@ const sock = makeWASocket({ version, auth:{ creds:state.creds, keys:makeCacheabl
 sock.ev.on("creds.update", saveCreds);
 sock.ev.on("connection.update", u=>{
   if(u.qr){ qrcode.generate(u.qr, {small:true}); }
-  if(u.connection==="open") console.log("✅ البوت متصل وجاهز");
+  if(u.connection==="open") console.log("SOSO CONNECTED");
   if(u.connection==="close"){
     const code = u.lastDisconnect?.error?.output?.statusCode;
-    console.log("❌ انقطع الاتصال - الكود:", code);
+    console.log("CONNECTION ERROR:", code);
     if(code !== DisconnectReason.loggedOut) setTimeout(start, 3000);
     else console.log("⚠️ تم تسجيل الخروج، امسح auth وأعد الربط");
   }
