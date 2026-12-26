@@ -1,321 +1,457 @@
-'use strict';
+const fs = require('fs');
+const path = require('path');
+const {
+  prepareWAMessageMedia,
+  generateWAMessageFromContent,
+  proto
+} = require('@whiskeysockets/baileys');
 
-const axios = require('axios');
+const API = 'https://api.nezuko-wa.web.id/api/games/akinator';
+const DATA_FILE = path.join(__dirname, 'bot_data.json');
+const games = (globalThis.__lunarAkinatorGames ??= new Map());
+const answers = ['نعم', 'لا', 'أنا لا أعلم', 'من الممكن', 'الظاهر لا'];
+const WIN_REWARD_LC = 150;
 
-let BaileysButtons = null;
-try {
-  BaileysButtons = require('baileys-buttons');
-} catch (_) {
-  BaileysButtons = null;
+function loadData() {
+  try {
+    if (!fs.existsSync(DATA_FILE)) {
+      return { users: {}, missions: {} };
+    }
+    const raw = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+    if (!raw.users || typeof raw.users !== 'object') raw.users = {};
+    if (!raw.missions || typeof raw.missions !== 'object') raw.missions = {};
+    return raw;
+  } catch {
+    return { users: {}, missions: {} };
+  }
 }
 
-const AKI_SERVERS = [
-  'https://srv13.akinator.com:9332/ws',
-  'https://srv11.akinator.com:9332/ws',
-  'https://srv6.akinator.com:9332/ws',
-  'https://api.akinator.com/ws'
-];
-const AKI_TIMEOUT = 20000;
-const SESSION_TTL_MS = 15 * 60 * 1000;
+function saveData(data) {
+  try {
+    const tmp = `${DATA_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    fs.renameSync(tmp, DATA_FILE);
+  } catch (err) {
+    console.error('[MARID SAVE ERR]', err);
+  }
+}
 
-global.lunarAki = global.lunarAki || {};
+function rewardUserLC(userId, amount = WIN_REWARD_LC) {
+  const data = loadData();
+  if (!data.users[userId]) {
+    data.users[userId] = { lc: 0, xp: 0, level: 1, wins: 0 };
+  }
+  data.users[userId].lc = Number(data.users[userId].lc || 0) + Number(amount || 0);
+  data.users[userId].wins = Number(data.users[userId].wins || 0) + 1;
+  saveData(data);
+  return data.users[userId].lc;
+}
 
-const BTNS = [
-  { t: 'نعم', code: '0' },
-  { t: 'لا', code: '1' },
-  { t: 'لا أعلم', code: '2' },
-  { t: 'من الممكن', code: '3' },
-  { t: 'غالباً لا', code: '4' },
-  { t: 'إلغاء ❌', code: 'cancel' }
-];
-
-function cleanupExpiredSessions() {
-  const now = Date.now();
-  for (const chatId of Object.keys(global.lunarAki)) {
-    const chatSessions = global.lunarAki[chatId];
-    if (!chatSessions || typeof chatSessions !== 'object') continue;
-    for (const senderId of Object.keys(chatSessions)) {
-      const s = chatSessions[senderId];
-      if (!s || now - (s.updatedAt || 0) > SESSION_TTL_MS) {
-        delete chatSessions[senderId];
-      }
+async function request(params) {
+  const url = new URL(API);
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      url.searchParams.set(key, String(value));
     }
-    if (Object.keys(chatSessions).length === 0) {
-      delete global.lunarAki[chatId];
+  }
+
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(20000),
+    headers: { accept: 'application/json' }
+  });
+
+  if (!response.ok) throw new Error(`API HTTP ${response.status}`);
+
+  const data = await response.json();
+  if (!data.success) throw new Error(data.message || 'تعذر تنفيذ طلب اللعبة');
+  return data;
+}
+
+async function sendButtons(sock, chat, text, buttons, quoted, imageUrl = null) {
+  const nativeButtons = buttons.map((button) => ({
+    name: 'quick_reply',
+    buttonParamsJson: JSON.stringify({
+      display_text: button.label,
+      id: button.id
+    })
+  }));
+
+  const interactive = {
+    body: { text },
+    footer: { text: 'LUNAR BOT • BY MOONLIGHT' },
+    nativeFlowMessage: {
+      buttons: nativeButtons
+    }
+  };
+
+  if (imageUrl && /^https?:\/\//i.test(imageUrl)) {
+    try {
+      const media = await prepareWAMessageMedia(
+        { image: { url: imageUrl } },
+        { upload: sock.waUploadToServer }
+      );
+
+      interactive.header = {
+        title: '🧞 𝑨𝑲𝑰𝑵𝑨𝑻𝑶𝑹 • LUNAR',
+        hasMediaAttachment: true,
+        imageMessage: media.imageMessage
+      };
+    } catch (error) {
+      console.error('[AKINATOR IMAGE]', error);
+    }
+  }
+
+  try {
+    const generated = generateWAMessageFromContent(
+      chat,
+      {
+        viewOnceMessage: {
+          message: {
+            messageContextInfo: {
+              deviceListMetadata: {},
+              deviceListMetadataVersion: 2
+            },
+            interactiveMessage: proto.Message.InteractiveMessage.create(interactive)
+          }
+        }
+      },
+      { userJid: sock.user?.id, quoted }
+    );
+
+    await sock.relayMessage(chat, generated.message, {
+      messageId: generated.key.id
+    });
+  } catch (err) {
+    console.error('[AKINATOR BUTTONS FALLBACK]', err);
+    const fallbackText =
+      `${text}\n\n` +
+      buttons.map((b, i) => `${i + 1}. ${b.label}`).join('\n') +
+      `\n\nLUNAR BOT • BY MOONLIGHT`;
+    if (imageUrl && /^https?:\/\//i.test(imageUrl)) {
+      await sock.sendMessage(chat, { image: { url: imageUrl }, caption: fallbackText }, { quoted });
+    } else {
+      await sock.sendMessage(chat, { text: fallbackText }, { quoted });
     }
   }
 }
 
-function getChatJid(msg) {
-  return msg?.key?.remoteJid || msg?.chat || '';
+function gameKey(sessionId, chat) {
+  return `${sessionId || 'lunar'}:${chat}`;
 }
 
-function getSenderJid(sock, msg) {
-  return (
-    msg?.key?.participant ||
-    msg?.participant ||
-    msg?.sender ||
-    (msg?.key?.fromMe ? sock?.user?.id : '') ||
-    getChatJid(msg)
+function questionText(data) {
+  return [
+    '╭━━━〔 🧞 𝑨𝑲𝑰𝑵𝑨𝑻𝑶𝑹 • LUNAR 〕━━━╮',
+    '',
+    `❔ ${data.question || 'فكر في شخصية وسأحاول تخمينها.'}`,
+    '',
+    `📍 السؤال رقم: ${data.step ?? '-'}`,
+    `🎯 نسبة التقدم: ${Math.round(Number(data.trouvitude) || 0)}%`,
+    '',
+    'اختر إجابتك من الأزرار بالأسفل أو اكتب (1-5) / رجوع / إلغاء.'
+  ].join('\n');
+}
+
+async function showQuestion(sock, chat, data, quoted) {
+  await sendButtons(
+    sock,
+    chat,
+    questionText(data),
+    [
+      ...answers.map((label, index) => ({
+        label,
+        id: `lunar_aki_answer_${index}`
+      })),
+      { label: '↩️ رجوع', id: 'lunar_aki_back' },
+      { label: '❌ إلغاء اللعبة', id: 'lunar_aki_cancel' }
+    ],
+    quoted
   );
 }
 
-function extractCommandText(msg, explicitText = '') {
-  if (typeof explicitText === 'string' && explicitText.trim()) {
-    return explicitText.trim();
-  }
-
-  const m = msg?.message || {};
-  const btnResp = m.buttonsResponseMessage?.selectedButtonId;
-  if (btnResp) return String(btnResp).trim();
-
-  const tplResp = m.templateButtonReplyMessage?.selectedId;
-  if (tplResp) return String(tplResp).trim();
-
-  const nativeJson = m.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson;
-  if (nativeJson) {
-    try {
-      const parsed = JSON.parse(nativeJson);
-      if (parsed?.id) return String(parsed.id).trim();
-    } catch (_) {}
-  }
-
-  return (
-    m.conversation ||
-    m.extendedTextMessage?.text ||
-    m.imageMessage?.caption ||
-    m.videoMessage?.caption ||
-    ''
-  ).trim();
+function getGuess(data) {
+  return typeof data.guess === 'object' && data.guess !== null
+    ? data.guess
+    : data;
 }
 
-async function postAki(endpoint, params) {
-  let lastErr = null;
-  for (const base of AKI_SERVERS) {
-    try {
-      const { data } = await axios.post(`${base}/${endpoint}`, null, {
-        timeout: AKI_TIMEOUT,
-        params
-      });
-      if (data?.parameters) return { data, base };
-    } catch (err) {
-      lastErr = err;
+function guessDetails(data) {
+  const guess = getGuess(data);
+  const name =
+    guess.name ||
+    guess.title ||
+    guess.character ||
+    guess.nom ||
+    'الشخصية التي أفكر بها';
+  const description = guess.description || guess.desc || '';
+  const probability =
+    guess.probability_percent ??
+    guess.probability ??
+    guess.proba ??
+    data.probability_percent ??
+    data.probability;
+
+  return [
+    '╭━━━〔 🧞 𝑨𝑲𝑰𝑵𝑨𝑻𝑶𝑹 • LUNAR 〕━━━╮',
+    '',
+    '✨ أعتقد أنني عرفت الشخصية!',
+    '',
+    `🎭 التخمين: ${name}`,
+    description ? `📝 ${description}` : '',
+    probability !== undefined
+      ? `🎯 نسبة الثقة: ${Math.round(Number(probability))}%`
+      : '',
+    '',
+    'هل هذا هو تخمينك الصحيح؟'
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+async function showResult(sock, chat, data, quoted) {
+  const guess = getGuess(data);
+  const photo = guess.photo || data.photo || null;
+
+  await sendButtons(
+    sock,
+    chat,
+    guessDetails(data),
+    [
+      { label: '✅ صحيح', id: 'lunar_aki_correct' },
+      { label: '❌ خطأ، جرّب تاني', id: 'lunar_aki_wrong' },
+      { label: 'إنهاء اللعبة', id: 'lunar_aki_cancel' }
+    ],
+    quoted,
+    photo
+  );
+}
+
+async function startAkinator(message, sock, sessionId = 'lunar') {
+  const chat = message.chat;
+  const key = gameKey(sessionId, chat);
+  const owner = String(
+    message.sender ||
+      message.key?.participant ||
+      message.raw?.key?.participant ||
+      ''
+  );
+
+  if (!owner) {
+    await sock.sendMessage(
+      chat,
+      { text: '❌ تعذر تحديد صاحب اللعبة.' },
+      { quoted: message.raw }
+    );
+    return;
+  }
+
+  if (games.has(key)) {
+    await sock.sendMessage(
+      chat,
+      {
+        text: '🧞 فيه لعبة مارد شغالة بالفعل في الجروب!\nلازم تخلص اللعبة الحالية الأول.'
+      },
+      { quoted: message.raw }
+    );
+    return;
+  }
+
+  const game = { owner, starting: true, phase: 'question' };
+  games.set(key, game);
+
+  try {
+    const data = await request({ action: 'start' });
+    game.session = data.session;
+    game.starting = false;
+    game.phase = data.guess ? 'guess' : 'question';
+
+    if (data.guess) {
+      await showResult(sock, chat, data, message.raw);
+    } else {
+      await showQuestion(sock, chat, data, message.raw);
     }
+  } catch (error) {
+    if (games.get(key) === game) games.delete(key);
+    await sock.sendMessage(
+      chat,
+      { text: `❌ تعذر تشغيل المارد: ${error.message}` },
+      { quoted: message.raw }
+    );
   }
-  throw lastErr || new Error('ALL_AKI_SERVERS_FAILED');
 }
 
-async function sendText(sock, chatId, text, quoted, safeSend) {
-  if (typeof safeSend === 'function') {
-    return safeSend(sock, chatId, { text }, quoted);
+async function handleAkinatorInteraction(id, message, sock, sessionId = 'lunar', onGameWin = null) {
+  if (!id || (!id.startsWith('lunar_aki_') && !id.startsWith('conan_aki_'))) return false;
+  const normalizedId = id.replace(/^conan_aki_/, 'lunar_aki_');
+
+  const chat = message.chat;
+  const key = gameKey(sessionId, chat);
+  const game = games.get(key);
+
+  const sender = String(
+    message.sender ||
+      message.key?.participant ||
+      message.raw?.key?.participant ||
+      ''
+  );
+
+  if (game && sender !== game.owner) {
+    await sock.sendMessage(
+      chat,
+      { text: '⛔ الأزرار دي خاصة بالشخص اللي بدأ لعبة المارد.' },
+      { quoted: message.raw }
+    );
+    return true;
   }
-  return sock.sendMessage(chatId, { text }, quoted ? { quoted } : undefined);
-}
 
-async function sendQuestion(sock, chatId, question, step, prog, quoted, safeSend) {
-  const pct = Math.max(0, Math.min(100, Math.floor(Number(prog) || 0)));
-  const body = `🧞 *المارد الأزرق* [${step}/100] - ${pct}%\n\n${question}`;
-  const footer = 'LUNAR BOT - اختر من الأزرار';
+  if (game?.starting) {
+    await sock.sendMessage(
+      chat,
+      { text: '⏳ استنى، المارد بيجهز اللعبة.' },
+      { quoted: message.raw }
+    );
+    return true;
+  }
 
-  if (BaileysButtons) {
-    try {
-      const buttonsPayload = BTNS.map((b) => ({
-        type: 'reply',
-        displayText: b.t,
-        id: `.مارد ${b.code}`
-      }));
+  if (normalizedId === 'lunar_aki_cancel') {
+    if (game?.session) {
+      request({ action: 'delete', session: game.session }).catch(() => {});
+    }
+    games.delete(key);
+    await sock.sendMessage(chat, { text: '🧞 تم إنهاء لعبة المارد.' });
+    return true;
+  }
 
-      let payload = null;
-      if (typeof BaileysButtons === 'function') {
+  if (!game?.session) {
+    await sock.sendMessage(
+      chat,
+      { text: '⚠️ مفيش لعبة مارد شغالة هنا. اكتب .مارد لبدء لعبة جديدة.' }
+    );
+    return true;
+  }
+
+  try {
+    let data;
+
+    if (normalizedId.startsWith('lunar_aki_answer_')) {
+      const answer = Number(normalizedId.slice('lunar_aki_answer_'.length));
+      if (!Number.isInteger(answer) || answer < 0 || answer > 4) return true;
+
+      data = await request({
+        action: 'answer',
+        session: game.session,
+        answer
+      });
+    } else if (normalizedId === 'lunar_aki_back') {
+      data = await request({
+        action: 'back',
+        session: game.session
+      });
+    } else if (normalizedId === 'lunar_aki_wrong') {
+      data = await request({
+        action: 'wrong',
+        session: game.session
+      });
+    } else if (normalizedId === 'lunar_aki_correct') {
+      await request({ action: 'delete', session: game.session }).catch(() => {});
+      games.delete(key);
+      const balanceLC = rewardUserLC(sender, WIN_REWARD_LC);
+      if (typeof onGameWin === 'function') {
         try {
-          const builder = new BaileysButtons();
-          if (typeof builder.setBody === 'function' && typeof builder.build === 'function') {
-            payload = builder
-              .setBody(body)
-              .setFooter(footer)
-              .addButtons(buttonsPayload)
-              .build();
-          }
-        } catch (_) {
-          payload = null;
+          await onGameWin(sender, 'marid');
+        } catch {}
+      }
+      await sock.sendMessage(
+        chat,
+        {
+          text:
+            `🎉 المارد عرف الشخصية بنجاح!\n` +
+            `💰 الجائزة: *+${WIN_REWARD_LC} LC*\n` +
+            `💳 رصيدك الحالي: *${balanceLC} LC*\n\n` +
+            `شكراً للعب مع LUNAR BOT.`
         }
-      }
+      );
+      return true;
+    } else {
+      return false;
+    }
 
-      if (!payload && typeof BaileysButtons.createButtonsMessage === 'function') {
-        payload = BaileysButtons.createButtonsMessage({
-          body,
-          footer,
-          buttons: buttonsPayload
-        });
-      }
-
-      if (payload) {
-        if (typeof safeSend === 'function') {
-          return await safeSend(sock, chatId, payload, quoted);
-        }
-        return await sock.sendMessage(chatId, payload, quoted ? { quoted } : undefined);
-      }
-    } catch (_) {}
+    game.phase = data.guess ? 'guess' : 'question';
+    if (data.guess) {
+      await showResult(sock, chat, data, message.raw);
+    } else {
+      await showQuestion(sock, chat, data, message.raw);
+    }
+  } catch (error) {
+    await sock.sendMessage(
+      chat,
+      { text: `❌ حصل خطأ أثناء اللعبة: ${error.message}` }
+    );
   }
 
-  try {
-    const baileys = require('@whiskeysockets/baileys');
-    const proto = baileys.proto;
-    const generateWAMessageFromContent = baileys.generateWAMessageFromContent;
-    if (proto?.Message?.InteractiveMessage && typeof sock.relayMessage === 'function') {
-      const content = {
-        viewOnceMessage: {
-          message: {
-            interactiveMessage: proto.Message.InteractiveMessage.create({
-              body: proto.Message.InteractiveMessage.Body.create({ text: body }),
-              footer: proto.Message.InteractiveMessage.Footer.create({ text: footer }),
-              nativeFlowMessage: proto.Message.InteractiveMessage.NativeFlowMessage.create({
-                buttons: BTNS.map((b) => ({
-                  name: 'quick_reply',
-                  buttonParamsJson: JSON.stringify({
-                    display_text: b.t,
-                    id: `.مارد ${b.code}`
-                  })
-                }))
-              })
-            })
-          }
-        }
-      };
-      const built = generateWAMessageFromContent(chatId, content, quoted ? { quoted } : {});
-      await sock.relayMessage(chatId, built.message, { messageId: built.key.id });
-      return;
-    }
-  } catch (_) {}
-
-  const fallback =
-    `${body}\n\n` +
-    '0: نعم | 1: لا | 2: لا أعلم | 3: من الممكن | 4: غالباً لا\n' +
-    'اكتب: .مارد 0 أو .مارد cancel';
-  return sendText(sock, chatId, fallback, quoted, safeSend);
+  return true;
 }
 
-async function handleMarid(sock, msg, options = {}) {
-  cleanupExpiredSessions();
+async function handleMarid({ sock, msg, jid, sender, text, sessionId = 'lunar', onGameWin = null }) {
+  const trimmed = (text || '').trim();
+  const wrappedMessage = {
+    chat: jid,
+    sender,
+    raw: msg,
+    key: msg?.key
+  };
 
-  const chatId = getChatJid(msg);
-  if (!chatId) return false;
-
-  const senderId = getSenderJid(sock, msg);
-  const rawText = extractCommandText(msg, options.text);
-  const match = rawText.match(/^[.!/]?(?:مارد|المارد)(?:\s+(.*))?$/i);
-  if (!match) return false;
-
-  const arg = String(match[1] || '').trim().toLowerCase();
-  const safeSend = options.safeSend;
-
-  global.lunarAki[chatId] = global.lunarAki[chatId] || {};
-
-  if (arg === 'cancel' || arg === 'الغاء' || arg === 'إلغاء') {
-    delete global.lunarAki[chatId][senderId];
-    await sendText(sock, chatId, '❌ تم إلغاء لعبة المارد', msg, safeSend);
+  if (trimmed === '.مارد' || trimmed.startsWith('.مارد ')) {
+    await startAkinator(wrappedMessage, sock, sessionId);
     return true;
   }
 
-  try {
-    if (/^[0-4]$/.test(arg)) {
-      const session = global.lunarAki[chatId][senderId];
-      if (!session) {
-        await sendText(sock, chatId, 'اكتب *.مارد* عشان تبدأ لعبة جديدة.', msg, safeSend);
-        return true;
-      }
+  const key = gameKey(sessionId, jid);
+  const game = games.get(key);
+  if (!game) return false;
 
-      const { data } = await postAki('answer', {
-        session: session.session,
-        signature: session.sig,
-        step: session.step,
-        answer: arg
-      });
-
-      const params = data?.parameters;
-      if (!params) throw new Error('EMPTY_AKI_ANSWER');
-
-      session.step = Number(params.step ?? session.step + 1);
-      session.prog = Number(params.progression ?? session.prog);
-      session.updatedAt = Date.now();
-
-      if (session.prog >= 85 || session.step >= 100) {
-        const { data: guessData } = await postAki('list', {
-          session: session.session,
-          signature: session.sig,
-          step: session.step,
-          size: 1
-        });
-
-        const char = guessData?.parameters?.elements?.[0]?.element;
-        if (char && session.prog >= 80) {
-          delete global.lunarAki[chatId][senderId];
-          const caption =
-            `🧞 توقعتك!\n\n*${char.name}*\n${char.description || ''}\n` +
-            `النسبة: ${Math.floor(session.prog)}%\n\nلو غلط اكتب *.مارد* من جديد`;
-
-          if (char.absolute_picture_path) {
-            try {
-              if (typeof safeSend === 'function') {
-                await safeSend(sock, chatId, { image: { url: char.absolute_picture_path }, caption }, msg);
-              } else {
-                await sock.sendMessage(chatId, { image: { url: char.absolute_picture_path }, caption }, { quoted: msg });
-              }
-              return true;
-            } catch (_) {}
-          }
-
-          await sendText(sock, chatId, caption, msg, safeSend);
-          return true;
-        }
-      }
-
-      if (session.step >= 100) {
-        delete global.lunarAki[chatId][senderId];
-        await sendText(sock, chatId, 'المارد احتار بعد 100 سؤال 😅 اكتب *.مارد* تاني', msg, safeSend);
-        return true;
-      }
-
-      await sendQuestion(sock, chatId, params.question, session.step, session.prog, msg, safeSend);
-      return true;
-    }
-
-    const { data } = await postAki('new_session', { partner: 1 });
-
-    const p = data?.parameters;
-    if (!p?.identification?.session || !p?.identification?.signature) {
-      throw new Error('INVALID_AKI_SESSION');
-    }
-
-    global.lunarAki[chatId][senderId] = {
-      session: p.identification.session,
-      sig: p.identification.signature,
-      step: Number(p.step || 0),
-      prog: 0,
-      updatedAt: Date.now()
-    };
-
-    await sendQuestion(sock, chatId, p.question, 0, 0, msg, safeSend);
-    return true;
-  } catch (err) {
-    console.error('[AKINATOR ERROR]', err?.message || err);
-    await sendText(sock, chatId, '⚠️ تعذر الاتصال بخادم المارد حالياً، جرّب لاحقاً.', msg, safeSend);
-    return true;
+  const lower = trimmed.toLowerCase();
+  if (lower === '.انسحاب' || lower === '.الغاء' || lower === '.إلغاء' || lower === 'إلغاء اللعبة') {
+    return handleAkinatorInteraction('lunar_aki_cancel', wrappedMessage, sock, sessionId, onGameWin);
   }
+
+  if (game.phase === 'guess') {
+    if (['صحيح', 'نعم', 'اه', 'ايه', '1'].includes(lower)) {
+      return handleAkinatorInteraction('lunar_aki_correct', wrappedMessage, sock, sessionId, onGameWin);
+    }
+    if (['خطأ', 'غلط', 'لا', '2'].includes(lower)) {
+      return handleAkinatorInteraction('lunar_aki_wrong', wrappedMessage, sock, sessionId, onGameWin);
+    }
+    return false;
+  }
+
+  if (['رجوع', 'باك', 'back'].includes(lower)) {
+    return handleAkinatorInteraction('lunar_aki_back', wrappedMessage, sock, sessionId, onGameWin);
+  }
+
+  const mapIdx = {
+    '1': 0, 'نعم': 0, 'اه': 0, 'ايه': 0, 'اي': 0, 'صح': 0,
+    '2': 1, 'لا': 1, 'لأ': 1, 'غلط': 1,
+    '3': 2, 'أنا لا أعلم': 2, 'انا لا اعلم': 2, 'مش متأكد': 2, 'لا اعرف': 2,
+    '4': 3, 'من الممكن': 3, 'ممكن': 3,
+    '5': 4, 'الظاهر لا': 4, 'الظاهر': 4
+  };
+
+  if (Object.prototype.hasOwnProperty.call(mapIdx, lower)) {
+    return handleAkinatorInteraction(
+      `lunar_aki_answer_${mapIdx[lower]}`,
+      wrappedMessage,
+      sock,
+      sessionId,
+      onGameWin
+    );
+  }
+
+  return false;
 }
 
 module.exports = {
-  command: ['مارد', 'المارد'],
-  handleMarid,
-  async run(m, context = {}) {
-    const sock = context.sock || m?.sock;
-    const syntheticMsg = {
-      key: m?.key || { remoteJid: m?.chat, participant: m?.sender, fromMe: false },
-      message: m?.message || { conversation: `.مارد ${(m?.args || []).join(' ')}`.trim() }
-    };
-    return handleMarid(sock, syntheticMsg, {
-      text: `.مارد ${(m?.args || []).join(' ')}`.trim(),
-      safeSend: context.safeSend
-    });
-  }
+  startAkinator,
+  handleAkinatorInteraction,
+  handleMarid
 };
