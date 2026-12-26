@@ -153,6 +153,12 @@ return `• 𝑦𝑜𝑢 𝑐𝑎𝑛 𝑝𝑙𝑎𝑦 𝑛𝑜𝑤...♬♪\n�
 function pinMenuStyle(tagUser){
 return `• 𝑤𝑒𝑙𝑐𝑜𝑚𝑒 𝑡𝑜 𝑝𝑖𝑛 𝑚𝑒𝑛𝑢...♬♪\n─── ❖ ── ✦ ── ❖ ───\n𓏲˙𖥔 *𝑆 𝑂 𝑆 𝑂 - 𝐵 𝑂 𝑇* ִ َ\nᯓ⇝☁ ${tagUser}\n *٭ «˖ ๋࣭𖥔التثبيت𓏲˙٠ 𓏺 ִ↜*\n«𓂃 ࣪ ִֶָ ┈ ۪۪ ━─ ꜂᜔ *📌 ᜔໋ ─━ ۪۪ ┈ ִֶָ 𓂃»\n *٭ «˖ ๋࣭𖥔الاختيارات𓏲˙٠ 𓏺 ִ*\n> ↜ 1 - تثبيت يوم واحد 📅⤿°\n> ↜ 2 - اسبوع 📆⤿°\n> ↜ 3 - شهر 🗓️⤿°\n«𓂃 ࣪ ִֶָ ┈ ۪۪ ━─ ꜂᜔ *📌 ᜔໋ ─━ ۪۪ ┈ ִֶָ 𓂃»\n *٭ «˖ ๋࣭𖥔ملاحظة𓏲˙٠ 𓏺 ִ*\n> ↜ ارسل الرقم فقط (1-3) ⤿°\n𓏲˙𖥔 *𝑆 𝑂 𝑆 𝑂 - 𝐵 𝑂 𝑇* ִ\n─── ❖ ── ✦ ── ❖ ───\n- 𝑠𝑒𝑒 𝑦𝑜𝑢 𝑎𝑔𝑎𝑖𝑛... ♬♪ ִ`;
 }
+function commandsListStyle(tagUser, isAdminUser){
+  const roleLine = isAdminUser
+    ? `*✅ قائمة أوامر البوت الكاملة (مشرف) 👑*`
+    : `*❌ هذا الأمر للمشرفين فقط — إليك قائمة أوامر البوت 📋*`;
+  return `• 𝑤𝑒𝑙𝑐𝑜𝑚𝑒 𝑡𝑜 𝑐𝑜𝑚𝑚𝑎𝑛𝑑𝑠...♬♪\n─── ❖ ── ✦ ── ❖ ───\n𓏲˙𖥔 *𝑆 𝑂 𝑆 𝑂 - 𝐵 𝑂 𝑇* ִ َ\nᯓ⇝☁ ${tagUser}\n${roleLine}\n«𓂃 ࣪ ִֶָ ┈ ۪۪ ━─ ꜂᜔ *🌨️ ᜔໋ ─━ ۪۪ ┈ ִֶָ 𓂃»\n\n*٭ «˖ ๋࣭𖥔أوامر عامة وألعاب𓏲˙٠ 𓏺 ִ*\n> ↜ !سوسو | !بروفايل | !المتصدرون | !متجر\n> ↜ !شراء <عنصر> | !استعمال <عنصر> | !العتاد\n> ↜ !منح <مبلغ> @شخص | !فيديو | !ملصق\n> ↜ !ملصق متحرك | !ملصق صوتي | !بينغ\n> ↜ !صورة (بالرد) | !نسبة رجولتي | !نسبة انوثتي\n> ↜ !اكتر ناس يحبوني | !اكتر ناس يكرهوني | !تزويج\n> ↜ !الالعاب | !اعلام | !تفكيك | !تركيب | !كتابة\n> ↜ !تخمين | !ابواب | !انسحاب | !خطف\n> ↜ !تست [رقم]\n\n*٭ «˖ ๋࣭𖥔أوامر المشرفين𓏲˙٠ 𓏺 ִ*\n> ↜ !اوامر | !تشغيل | !ايقاف | !فتح | !قفل\n> ↜ !حضر | !فك | !حظر تست | !فك تست | !حفظ تست\n> ↜ !انذار | !الغاء_انذار | !خصم | !سحب | !فلوس\n> ↜ !شارة <عدد> @شخص | !خصم شارة\n> ↜ !لقب | !الرتبة | !ترقية | !اشراف | !تنزيل\n> ↜ !تتبيت | !حفظ_صورة | !تعيين_الصحيفة\n> ↜ !تعيين_صحيفة_لونار | !تعيين_جروب_لونار\n> ↜ !طرد | !منشن | !تاج | !رابط | !اعادة_الرابط\n> ↜ !عدد | !المشرفين | !معلومات_المجموعة | !اضافة | !القاب\n\n𓏲˙𖥔 *𝑆 𝑂 𝑆 𝑂 - 𝐵 𝑂 𝑇* ִ\n─── ❖ ── ✦ ── ❖ ───\n- 𝑠𝑒𝑒 𝑦𝑜𝑢 𝑎𝑔𝑎𝑖𝑛... ♬♪ ִ`;
+}
 function createProgressBar(percent) {
   let totalBlocks = 10;
   let filledBlocks = Math.round((percent / 100) * totalBlocks);
@@ -280,6 +286,12 @@ if(!luckPending[jid]) luckPending[jid]={};
 if(!pinPending[jid]) pinPending[jid]={};
 if(!videoPending[jid]) videoPending[jid]={};
 if(jid.endsWith("@g.us")){ if(!groupStats[jid]) groupStats[jid]={count:0, lastReset:Date.now()}; groupStats[jid].count++; }
+
+if(text === "!اوامر" || text === "!الأوامر" || text === "!الاوامر"){
+  const adm = await isAdmin(jid, sender);
+  await sock.sendMessage(jid, { text: commandsListStyle(tag, adm), mentions: [sender] }, { quoted: msg });
+  return;
+}
 
 // --- أوامر التست وحفظها في data.json ---
 if(text === "!حظر تست"){
@@ -937,7 +949,7 @@ if(text=="!حفظ_صورة"||text=="!حفظ_الصورة"||text=="!حفظ_الص
  try{
    let quoted = unwrapMessage(currentMsg?.extendedTextMessage?.contextInfo?.quotedMessage);
    let imgMsg = quoted?.imageMessage || currentMsg?.imageMessage;
-   if(!imgMsg){ await sock.sendMessage(jid,{text:`┓━─━ ꧁ 🖼️ حفظ صورة ꧂ ━─━┏\n${tag}\n❌ رد على صورة بـ !حفظ_صورة\n┛━─━ ꧁🪄سُــوٌسٍــوُ🌃꧂ ━─━┗`, mentions:[sender]}); return; }
+   if(!imgMsg){ await sock.sendMessage(jid,{text:`┓━─━ ꧁ 🖼️ حفظ صورة ꧂ ━─━┏\n${tag}\n❌ يرجى الرد على صورة بـ !حفظ_صورة\n┛━─━ ꧁🪄سُــوٌسٍــوُ🌃꧂ ━─━┗`, mentions:[sender]}); return; }
    const stream = await downloadContentFromMessage(imgMsg, 'image');
    let buffer = Buffer.from([]);
    for await (const chunk of stream){ buffer = Buffer.concat([buffer, chunk]); }
