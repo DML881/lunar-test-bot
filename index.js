@@ -1058,6 +1058,25 @@ function isPrimaryAdmin(msg, sock) {
   return getAuthState(sock, msg).ok;
 }
 
+function extractButtonId(m) {
+  if (!m) return "";
+  if (m.buttonsResponseMessage?.selectedButtonId) return m.buttonsResponseMessage.selectedButtonId;
+  if (m.templateButtonReplyMessage?.selectedId) return m.templateButtonReplyMessage.selectedId;
+  if (m.listResponseMessage?.singleSelectReply?.selectedRowId) return m.listResponseMessage.singleSelectReply.selectedRowId;
+
+  const nativeJson =
+    m.interactiveResponseMessage?.nativeFlowResponseMessage?.paramsJson ||
+    m.interactiveResponseMessage?.body?.text;
+
+  if (nativeJson) {
+    try {
+      const parsed = JSON.parse(nativeJson);
+      if (parsed.id) return parsed.id;
+    } catch {}
+  }
+  return "";
+}
+
 function unwrapMessage(m) {
   let curr = m;
   while (curr) {
