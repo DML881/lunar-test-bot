@@ -3425,6 +3425,46 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
+  const baileysButtons = require('baileys-buttons');
+
+if (cmdText === '.جاوب') {
+  await reactWithEmoji(sock, chatId, msg, '🌙');
+
+  const bodyText = '*🌙ما اقوى شخصية منهم🌙*';
+  const buttons = [
+    baileysButtons.quickReply('Mahoraga', 'Mahoraga'),
+    baileysButtons.quickReply('Sukuna', 'Sukuna'),
+    baileysButtons.quickReply('Gojo', 'Gojo')
+  ];
+
+  try {
+    if (typeof baileysButtons.sendInteractive === 'function') {
+      await baileysButtons.sendInteractive(sock, chatId, {
+        text: bodyText,
+        footer: 'LUNAR',
+        buttons,
+        quoted: msg
+      });
+    } else {
+      await baileysButtons.sendButtons(sock, chatId, {
+        text: bodyText,
+        footer: 'LUNAR BOT',
+        buttons,
+        quoted: msg
+      });
+    }
+  } catch (err) {
+    console.error('[EXP_BTN_ERR]', err);
+    await safeSend(
+      sock,
+      chatId,
+      { text: `${bodyText}\n1. تجربة 1\n2. تجربة 2\n3. تجربة 3` },
+      msg
+    );
+  }
+  return;
+}
+
   // ===== نظام المارد (أكيناتور) =====
   if (interactiveId && (interactiveId.startsWith('lunar_aki_') || interactiveId.startsWith('conan_aki_'))) {
     await maridModule.handleAkinatorInteraction(
