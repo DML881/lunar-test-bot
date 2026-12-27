@@ -43,6 +43,12 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const maridModule = require('./marid');
+let systemInfoModule = null;
+try {
+  systemInfoModule = require("./systemInfo");
+} catch (err) {
+  console.error("[SYSTEM_INFO_LOAD_ERR]", err?.message || err);
+}
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
@@ -3461,6 +3467,47 @@ if (cmdText === '.جاوب') {
       { text: `${bodyText}\n1. تجربة 1\n2. تجربة 2\n3. تجربة 3` },
       msg
     );
+  }
+  return;
+}
+
+const sysCmd = text.trim();
+if (sysCmd === ".بنج" || sysCmd === ".مساحة" || sysCmd === ".تفاصيل") {
+  const mode = sysCmd === ".بنج" ? "ping" : sysCmd === ".مساحة" ? "storage" : "details";
+
+  if (!systemInfoModule) {
+    await sock.sendMessage(jid, { text: "⚠️ ملف systemInfo.js غير موجود أو فيه خطأ تحميل." }, { quoted: msg });
+    return;
+  }
+
+  try {
+    if (typeof systemInfoModule.handleSystemInfo === "function") {
+      const handled = await systemInfoModule.handleSystemInfo(sock, msg, { text: sysCmd, mode, jid, sender, tag });
+      if (handled !== false) return;
+    }
+
+    const fnMap = {
+      ping: ["handlePing", "pingCmd", "sendPing", "ping"],
+      storage: ["handleStorage", "storageCmd", "sendStorage", "diskInfo", "storage"],
+      details: ["handleDetails", "detailsCmd", "sendDetails", "systemDetails", "details"]
+    };
+
+    for (const fnName of fnMap[mode]) {
+      if (typeof systemInfoModule[fnName] === "function") {
+        await systemInfoModule[fnName](sock, msg, { text: sysCmd, mode, jid, sender, tag });
+        return;
+      }
+    }
+
+    if (typeof systemInfoModule.default === "function") {
+      await systemInfoModule.default(sock, msg, { text: sysCmd, mode, jid, sender, tag });
+      return;
+    }
+
+    await sock.sendMessage(jid, { text: `⚠️ لم أجد دالة مناسبة للأمر ${sysCmd} داخل systemInfo.js` }, { quoted: msg });
+  } catch (err) {
+    console.error("[SYSTEM_INFO_CMD_ERR]", err);
+    await sock.sendMessage(jid, { text: `❌ فشل تنفيذ ${sysCmd}: ${err?.message || err}` }, { quoted: msg });
   }
   return;
 }
