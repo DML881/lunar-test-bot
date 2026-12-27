@@ -43,12 +43,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const maridModule = require('./marid');
-let systemInfoModule = null;
-try {
-  systemInfoModule = require("./systemInfo");
-} catch (err) {
-  console.error("[SYSTEM_INFO_LOAD_ERR]", err?.message || err);
-}
+const { handleSystemInfo } = require('./systemInfo');
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
@@ -3471,21 +3466,20 @@ if (cmdText === '.جاوب') {
   return;
 }
 
-const sysCmd = text.trim();
-if (sysCmd === ".بنج" || sysCmd === ".مساحة" || sysCmd === ".تفاصيل") {
-  const mode = sysCmd === ".بنج" ? "ping" : sysCmd === ".مساحة" ? "storage" : "details";
+// ================= SYSTEM INFO =================
 
-  if (!systemInfoModule) {
-    await sock.sendMessage(jid, { text: "⚠️ ملف systemInfo.js غير موجود أو فيه خطأ تحميل." }, { quoted: msg });
-    return;
-  }
+const systemInfoHandled = await handleSystemInfo({
+  sock,
+  chatId,
+  msg,
+  text,
+  isStrictAdmin,
+  safeSend,
+  reactWithEmoji
+});
 
-  try {
-    if (typeof systemInfoModule.handleSystemInfo === "function") {
-      const handled = await systemInfoModule.handleSystemInfo(sock, msg, { text: sysCmd, mode, jid, sender, tag });
-      if (handled !== false) return;
-    }
-
+if (systemInfoHandled) return;
+}
     const fnMap = {
       ping: ["handlePing", "pingCmd", "sendPing", "ping"],
       storage: ["handleStorage", "storageCmd", "sendStorage", "diskInfo", "storage"],
