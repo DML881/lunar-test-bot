@@ -3426,12 +3426,65 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
-  const baileysButtons = require('baileys-buttons');
+  // في أعلى index.js مرة واحدة فقط (احذف أي تكرار آخر لـ const baileysButtons):
+let baileysButtons = null;
+try {
+  baileysButtons = require('baileys-buttons');
+} catch (err) {
+  console.error('[BUTTONS_LOAD_ERR]', err?.message || err);
+}
+
+// داخل دالة messages.upsert الـ async بعد تعريف chatId و cmdText:
+if (cmdText === '.بنج' || cmdText === '.مساحة' || cmdText === '.تفاصيل') {
+  const mode = cmdText === '.بنج' ? 'ping' : cmdText === '.مساحة' ? 'storage' : 'details';
+
+  if (!systemInfoModule) {
+    await safeSend(sock, chatId, { text: '⚠️ ملف systemInfo.js غير محمّل.' }, msg);
+    return;
+  }
+
+  try {
+    const ctx = { text: cmdText, mode, jid: chatId, chatId, sender: msg.key?.participant || chatId };
+    if (typeof systemInfoModule.handleSystemInfo === 'function') {
+      const handled = await systemInfoModule.handleSystemInfo(sock, msg, ctx);
+      if (handled !== false) return;
+    }
+
+    const fnMap = {
+      ping: ['handlePing', 'pingCmd', 'sendPing', 'ping'],
+      storage: ['handleStorage', 'storageCmd', 'sendStorage', 'diskInfo', 'storage'],
+      details: ['handleDetails', 'detailsCmd', 'sendDetails', 'systemDetails', 'details']
+    };
+
+    for (const fnName of fnMap[mode]) {
+      if (typeof systemInfoModule[fnName] === 'function') {
+        await systemInfoModule[fnName](sock, msg, ctx);
+        return;
+      }
+    }
+
+    if (typeof systemInfoModule.default === 'function') {
+      await systemInfoModule.default(sock, msg, ctx);
+      return;
+    }
+
+    await safeSend(sock, chatId, { text: `⚠️ لم أجد دالة مناسبة للأمر ${cmdText} في systemInfo.js` }, msg);
+  } catch (err) {
+    console.error('[SYSTEM_INFO_CMD_ERR]', err);
+    await safeSend(sock, chatId, { text: `❌ خطأ في ${cmdText}: ${err?.message || err}` }, msg);
+  }
+  return;
+}
 
 if (cmdText === '.جاوب') {
   await reactWithEmoji(sock, chatId, msg, '🌙');
 
-  const bodyText = '*🌙ما اقوى شخصية منهم🌙*';
+  const bodyText = '*🌙من اقوى شخصية منهم🌙*';
+  if (!baileysButtons) {
+    await safeSend(sock, chatId, { text: `${bodyText}\n1. Mahoraga\n2. Sukuna\n3. Gojo` }, msg);
+    return;
+  }
+
   const buttons = [
     baileysButtons.quickReply('Mahoraga', 'Mahoraga'),
     baileysButtons.quickReply('Sukuna', 'Sukuna'),
@@ -3456,52 +3509,7 @@ if (cmdText === '.جاوب') {
     }
   } catch (err) {
     console.error('[EXP_BTN_ERR]', err);
-    await safeSend(
-      sock,
-      chatId,
-      { text: `${bodyText}\n1. تجربة 1\n2. تجربة 2\n3. تجربة 3` },
-      msg
-    );
-  }
-  return;
-}
-
-// ================= SYSTEM INFO =================
-
-const systemInfoHandled = await handleSystemInfo({
-  sock,
-  chatId,
-  msg,
-  text,
-  isStrictAdmin,
-  safeSend,
-  reactWithEmoji
-});
-
-if (systemInfoHandled) return;
-}
-    const fnMap = {
-      ping: ["handlePing", "pingCmd", "sendPing", "ping"],
-      storage: ["handleStorage", "storageCmd", "sendStorage", "diskInfo", "storage"],
-      details: ["handleDetails", "detailsCmd", "sendDetails", "systemDetails", "details"]
-    };
-
-    for (const fnName of fnMap[mode]) {
-      if (typeof systemInfoModule[fnName] === "function") {
-        await systemInfoModule[fnName](sock, msg, { text: sysCmd, mode, jid, sender, tag });
-        return;
-      }
-    }
-
-    if (typeof systemInfoModule.default === "function") {
-      await systemInfoModule.default(sock, msg, { text: sysCmd, mode, jid, sender, tag });
-      return;
-    }
-
-    await sock.sendMessage(jid, { text: `⚠️ لم أجد دالة مناسبة للأمر ${sysCmd} داخل systemInfo.js` }, { quoted: msg });
-  } catch (err) {
-    console.error("[SYSTEM_INFO_CMD_ERR]", err);
-    await sock.sendMessage(jid, { text: `❌ فشل تنفيذ ${sysCmd}: ${err?.message || err}` }, { quoted: msg });
+    await safeSend(sock, chatId, { text: `${bodyText}\n1. Mahoraga\n2. Sukuna\n3. Gojo` }, msg);
   }
   return;
 }
