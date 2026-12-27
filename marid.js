@@ -1,4 +1,4 @@
-const fs = require("fs");
+hereconst fs = require("fs");
 const path = require("path");
 
 let baileysButtons = null;
@@ -271,17 +271,25 @@ function computeConfidence(session) {
   return Math.min(98, Math.max(25, Math.round(25 + ratio * 73)));
 }
 
+function buildGuessBar(pct, width = 10) {
+  const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+  const filled = Math.round((clamped / 100) * width);
+  const empty = Math.max(0, width - filled);
+  return "█".repeat(filled) + "░".repeat(empty);
+}
+
 function buildQuestionMessage(session) {
   const qIndex = session.step;
   const q = QUESTIONS[qIndex % QUESTIONS.length];
   const qNum = qIndex + 1;
   const pct = computeConfidence(session);
+  const bar = buildGuessBar(pct, 10);
   return (
     `*🌙سؤال المارد/𝐺𝑒𝑛𝑖𝑒 𝑄𝑢𝑒𝑠𝑡𝑖𝑜𝑛🌙*\n` +
     `*🌙سؤال🌙*\n` +
     `*🌙رقم السؤال: ${qNum}🌙*\n` +
     `*🌙نسبة التخمين:🌙*\n` +
-    `*🌙[${pct}%]🌙*\n\n` +
+    `*🌙[${bar}] ${pct}%🌙*\n\n` +
     `> ${q.text}`
   );
 }
