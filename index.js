@@ -43,7 +43,11 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const maridModule = require('./marid');
-const { handleSystemInfo } = require('./systemInfo');
+let baileysButtons = null;
+try { baileysButtons = require('baileys-buttons'); } catch (_) {}
+
+let systemInfoModule = null;
+try { systemInfoModule = require('./systemInfo'); } catch (_) {}
 
 // =====================================================
 // =               اعدادات الصلاحيات والملفات          =
@@ -3426,52 +3430,17 @@ async function handleIncomingMessage(sock, msg) {
     return;
   }
 
-  // في أعلى index.js مرة واحدة فقط (احذف أي تكرار آخر لـ const baileysButtons):
-let baileysButtons = null;
-try {
-  baileysButtons = require('baileys-buttons');
-} catch (err) {
-  console.error('[BUTTONS_LOAD_ERR]', err?.message || err);
-}
-
-// داخل دالة messages.upsert الـ async بعد تعريف chatId و cmdText:
 if (cmdText === '.بنج' || cmdText === '.مساحة' || cmdText === '.تفاصيل') {
-  const mode = cmdText === '.بنج' ? 'ping' : cmdText === '.مساحة' ? 'storage' : 'details';
-
-  if (!systemInfoModule) {
-    await safeSend(sock, chatId, { text: '⚠️ ملف systemInfo.js غير محمّل.' }, msg);
-    return;
-  }
-
-  try {
-    const ctx = { text: cmdText, mode, jid: chatId, chatId, sender: msg.key?.participant || chatId };
-    if (typeof systemInfoModule.handleSystemInfo === 'function') {
-      const handled = await systemInfoModule.handleSystemInfo(sock, msg, ctx);
-      if (handled !== false) return;
-    }
-
-    const fnMap = {
-      ping: ['handlePing', 'pingCmd', 'sendPing', 'ping'],
-      storage: ['handleStorage', 'storageCmd', 'sendStorage', 'diskInfo', 'storage'],
-      details: ['handleDetails', 'detailsCmd', 'sendDetails', 'systemDetails', 'details']
-    };
-
-    for (const fnName of fnMap[mode]) {
-      if (typeof systemInfoModule[fnName] === 'function') {
-        await systemInfoModule[fnName](sock, msg, ctx);
-        return;
-      }
-    }
-
-    if (typeof systemInfoModule.default === 'function') {
-      await systemInfoModule.default(sock, msg, ctx);
-      return;
-    }
-
-    await safeSend(sock, chatId, { text: `⚠️ لم أجد دالة مناسبة للأمر ${cmdText} في systemInfo.js` }, msg);
-  } catch (err) {
-    console.error('[SYSTEM_INFO_CMD_ERR]', err);
-    await safeSend(sock, chatId, { text: `❌ خطأ في ${cmdText}: ${err?.message || err}` }, msg);
+  if (systemInfoModule && typeof systemInfoModule.handleSystemInfo === 'function') {
+    await systemInfoModule.handleSystemInfo({
+      sock,
+      chatId,
+      msg,
+      text: cmdText,
+      isStrictAdmin: typeof isStrictAdmin === 'boolean' ? isStrictAdmin : true,
+      safeSend,
+      reactWithEmoji
+    });
   }
   return;
 }
@@ -3479,9 +3448,11 @@ if (cmdText === '.بنج' || cmdText === '.مساحة' || cmdText === '.تفاص
 if (cmdText === '.جاوب') {
   await reactWithEmoji(sock, chatId, msg, '🌙');
 
-  const bodyText = '*🌙من اقوى شخصية منهم🌙*';
+  const bodyText = '*🌙ما اقوى شخصية منهم🌙*';
+  const fallbackText = `${bodyText}\n1. Mahoraga\n2. Sukuna\n3. Gojo`;
+
   if (!baileysButtons) {
-    await safeSend(sock, chatId, { text: `${bodyText}\n1. Mahoraga\n2. Sukuna\n3. Gojo` }, msg);
+    await safeSend(sock, chatId, { text: fallbackText }, msg);
     return;
   }
 
@@ -3509,11 +3480,11 @@ if (cmdText === '.جاوب') {
     }
   } catch (err) {
     console.error('[EXP_BTN_ERR]', err);
-    await safeSend(sock, chatId, { text: `${bodyText}\n1. Mahoraga\n2. Sukuna\n3. Gojo` }, msg);
+    await safeSend(sock, chatId, { text: fallbackText }, msg);
   }
   return;
 }
-
+  
   // ===== نظام المارد (أكيناتور) =====
   if (interactiveId && (interactiveId.startsWith('lunar_aki_') || interactiveId.startsWith('conan_aki_'))) {
     await maridModule.handleAkinatorInteraction(
