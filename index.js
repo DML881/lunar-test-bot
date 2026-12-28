@@ -42,6 +42,10 @@ const P = require('pino');
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { resetMessageGuard, isNewMessage } = require('./messageGuard');
+const { handleMenu } = require('./menu');
+const { handleLuckyCard } = require('./luckycardsystem');
+const { handlePairedFiles } = require('./pairingFiles');
 const maridModule = require('./marid');
 let baileysButtons = null;
 try { baileysButtons = require('baileys-buttons'); } catch (_) {}
@@ -3391,6 +3395,27 @@ async function handleIncomingMessage(sock, msg) {
   if (await handleActiveSecretSessionReply(sock, chatId, msg, text)) {
     return;
   }
+
+  const pairedFilesHandled = await handlePairedFiles({
+  sock,
+  chatId,
+  msg,
+  text,
+  isStrictAdmin,
+  safeSend,
+  reactWithEmoji
+});
+
+if (pairedFilesHandled) return;
+}
+
+const maridHandled = await handleMarid(sock, msg, {
+  text,
+  safeSend
+});
+
+ if (maridHandled) return;
+}
 
   if (text === ".مود النقابة" || text === ".مود الاساسي" || text === ".مود الأساسي" || text === ".مود") {
     if (!isStrictAdmin && !senderMatchesFounderWithLid(sock, msg)) {
