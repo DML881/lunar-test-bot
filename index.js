@@ -3407,7 +3407,6 @@ async function handleIncomingMessage(sock, msg) {
 });
 
 if (pairedFilesHandled) return;
-}
 
 const maridHandled = await handleMarid(sock, msg, {
   text,
@@ -3415,7 +3414,6 @@ const maridHandled = await handleMarid(sock, msg, {
 });
 
  if (maridHandled) return;
-}
 
   if (text === ".مود النقابة" || text === ".مود الاساسي" || text === ".مود الأساسي" || text === ".مود") {
     if (!isStrictAdmin && !senderMatchesFounderWithLid(sock, msg)) {
